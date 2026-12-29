@@ -49,10 +49,11 @@ A modern, feature-rich sleep voting plugin for Minecraft servers that allows pla
 - **Action Bar Updates**: Real-time voting status in action bar
 
 ### Advanced Features
-- **AFK & NPC Exclusion**: Supports Essentials, CMI, PlaceholderAPI, generic AFK plugins, internal fallback, and excludes NPCs (Citizens, FancyNpcs, ZNPCsPlus, `NPC` metadata)
+- **AFK, Vanish & NPC Exclusion**: Supports Essentials, CMI, PlaceholderAPI, generic AFK plugins, internal fallback, cached reflection hooks, vanished staff exclusion, and NPCs (Citizens, FancyNpcs, ZNPCsPlus, `NPC` metadata)
 - **Smooth Dawn Animation**: Tick-by-tick `setFullTime` animation with configurable easing (`EASE_IN_OUT`, `EASE_IN`, `EASE_OUT`, `LINEAR`) that never alters crop growth or day count
-- **Anti-Spam Protection**: Configurable vote cooldown and safe skip countdown handling
-- **Modern Messaging**: Supports MiniMessage tags (on Paper/Purpur/Folia) alongside legacy `&` and `&#RRGGBB` codes (with Spigot fallback)
+- **Anti-Spam Protection & Diagnostics**: Configurable vote cooldown, safe skip countdown handling, `/sleep unvote`, and `/sleep debug [player]`
+- **Modern Messaging**: Supports MiniMessage tags and clickable vote messages (on Paper/Purpur/Folia) alongside legacy `&` and `&#RRGGBB` codes (with Spigot fallback)
+- **Console-Friendly Admin Commands**: `/sleep status|enable|disable|cancel|force [world]` work from console too
 - **Lightweight Packaging & Async SQLite**: SQLite is loaded via server `libraries:` instead of shaded into the JAR, and writes execute asynchronously
 - **PlaceholderAPI Support**: Rich placeholders for other plugins
 - **Developer API**: Comprehensive API for other plugins
@@ -70,14 +71,16 @@ A modern, feature-rich sleep voting plugin for Minecraft servers that allows pla
 |---------|---------------------|---------------------------------|
 | `/sleep` | `vote2sleep.use`    | Vote to skip night/storm        |
 | `/sleep vote` | `vote2sleep.use`    | Vote to skip night/storm        |
-| `/sleep status` | `vote2sleep.use`    | Check current vote status       |
+| `/sleep unvote` | `vote2sleep.use`    | Remove your sleep vote          |
+| `/sleep status [world]` | `vote2sleep.use`    | Check current vote status       |
 | `/sleep help` | `vote2sleep.use`    | Show help message               |
-| `/sleep enable` | `vote2sleep.admin`  | Enable plugin in current world  |
-| `/sleep disable` | `vote2sleep.admin`  | Disable plugin in current world |
-| `/sleep reload` | `vote2sleep.admin`  | Reload configuration            |
+| `/sleep enable [world]` | `vote2sleep.enable`  | Enable plugin in a world        |
+| `/sleep disable [world]` | `vote2sleep.disable`  | Disable plugin in a world       |
+| `/sleep reload` | `vote2sleep.reload`  | Reload configuration            |
 | `/sleep stats` | `vote2sleep.stats`  | View plugin statistics          |
-| `/sleep cancel` | `vote2sleep.cancel` | Cancel current votes            |
-| `/sleep force` | `vote2sleep.force`  | Force skip night/storm          |
+| `/sleep debug [player]` | `vote2sleep.admin`  | Show AFK/NPC/vanish diagnostics |
+| `/sleep cancel [world]` | `vote2sleep.cancel` | Cancel current votes            |
+| `/sleep force [world]` | `vote2sleep.force`  | Force skip night/storm          |
 | `/sleep config` | `vote2sleep.config` | Modify settings in-game         |
 | `/sleep language` | `vote2sleep.admin`  | Change Language for messages    |
 

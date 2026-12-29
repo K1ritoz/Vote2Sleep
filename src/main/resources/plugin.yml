@@ -15,7 +15,7 @@ libraries:
 commands:
   sleep:
     description: Vote to skip night or storm
-    usage: /sleep [vote|status|enable|disable|reload|stats|cancel|force|help]
+    usage: /sleep [vote|unvote|status|enable|disable|reload|stats|cancel|force|debug|help]
     aliases: [ sleepvote, nightskip ]
     permission: vote2sleep.use
 

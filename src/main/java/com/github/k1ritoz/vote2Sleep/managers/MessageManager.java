@@ -117,7 +117,9 @@ public class MessageManager {
         if (!messages.contains("already-voted")) messages.set("already-voted", "&cYou have already voted for sleep!");
         if (!messages.contains("vote-cooldown")) messages.set("vote-cooldown", "&cYou can vote again in &e{seconds} &cseconds!");
         if (!messages.contains("vote-removed")) messages.set("vote-removed", "&aYour sleep vote has been removed!");
+        if (!messages.contains("not-voted")) messages.set("not-voted", "&cYou haven't voted for sleep yet!");
         if (!messages.contains("vote-cast")) messages.set("vote-cast", "&a{current}&7/&a{required} &7players voted for sleep! &8(&c{remaining} &7remaining)");
+        if (!messages.contains("vote-cast-hover")) messages.set("vote-cast-hover", "&aClick to vote for sleep (&e/sleep&a)");
         if (!messages.contains("skip-countdown")) messages.set("skip-countdown", "&eNight will be skipped in &a{seconds} &eseconds...");
         if (!messages.contains("vote-timeout")) messages.set("vote-timeout", "&cSleep vote has timed out!");
         if (!messages.contains("night-skipped")) messages.set("night-skipped", "&aThe night has been skipped! Sweet dreams! &f✨");
@@ -163,6 +165,7 @@ public class MessageManager {
         // Command help
         if (!messages.contains("help.header")) messages.set("help.header", "&b&l=== Vote2Sleep Help ===");
         if (!messages.contains("help.vote")) messages.set("help.vote", "&e/sleep &7- Vote to skip night or storm");
+        if (!messages.contains("help.unvote")) messages.set("help.unvote", "&e/sleep unvote &7- Remove your sleep vote");
         if (!messages.contains("help.status")) messages.set("help.status", "&e/sleep status &7- Check current vote status");
         if (!messages.contains("help.enable")) messages.set("help.enable", "&e/sleep enable &7- Enable plugin in current world");
         if (!messages.contains("help.disable")) messages.set("help.disable", "&e/sleep disable &7- Disable plugin in current world");
@@ -170,6 +173,7 @@ public class MessageManager {
         if (!messages.contains("help.stats")) messages.set("help.stats", "&e/sleep stats &7- View plugin statistics");
         if (!messages.contains("help.cancel")) messages.set("help.cancel", "&e/sleep cancel &7- Cancel current votes");
         if (!messages.contains("help.force")) messages.set("help.force", "&e/sleep force &7- Force skip night/storm");
+        if (!messages.contains("help.debug")) messages.set("help.debug", "&e/sleep debug [player] &7- Inspect AFK/NPC/vanish & vote diagnostics");
         if (!messages.contains("help.help")) messages.set("help.help", "&e/sleep help &7- Show this help message");
 
         // Action bar messages
@@ -203,19 +207,8 @@ public class MessageManager {
     }
 
     public String processPlaceholders(Player player, String message) {
-        // Process PlaceholderAPI placeholders if available
-        if (plugin.getHooksManager() != null && plugin.getHooksManager().isPlaceholderAPIHooked()) {
-            try {
-                // Use reflection to avoid hard dependency
-                Class<?> placeholderAPIClass = Class.forName("me.clip.placeholderapi.PlaceholderAPI");
-                java.lang.reflect.Method setPlaceholdersMethod = placeholderAPIClass.getMethod("setPlaceholders", Player.class, String.class);
-                message = (String) setPlaceholdersMethod.invoke(null, player, message);
-            } catch (Exception e) {
-                // Only log if debug mode is enabled to avoid spam
-                if (plugin.getConfigManager().isDebugMode()) {
-                    plugin.getLogger().warning("Error processing PlaceholderAPI placeholders: " + e.getMessage());
-                }
-            }
+        if (plugin.getHooksManager() != null) {
+            return plugin.getHooksManager().applyPlaceholders(player, message);
         }
         return message;
     }
@@ -259,25 +252,27 @@ public class MessageManager {
         }
     }
 
+    public void sendClickableMessage(Player player, String key, Map<String, String> placeholders,
+                                     String clickCommand, String hoverKey) {
+        String raw = getRawMessage(key, placeholders);
+        if (!raw.isEmpty() && !raw.equals(key)) {
+            raw = processPlaceholders(player, raw);
+            String hover = getRawMessage(hoverKey);
+            if (hover.equals(hoverKey)) {
+                hover = "";
+            }
+            TextMessenger.sendClickableMessage(player, prefix + raw, clickCommand, hover);
+        }
+    }
+
     public String getBossBarTitle(int current, int required) {
         String title = getRawMessage("boss-bar-title", Map.of(
                 "current", String.valueOf(current),
                 "required", String.valueOf(required)
         ));
 
-        // For boss bars, we can't easily process per-player placeholders, so use a generic approach
-        if (plugin.getHooksManager() != null && plugin.getHooksManager().isPlaceholderAPIHooked()) {
-            try {
-                // Use reflection to avoid hard dependency and use null player for global placeholders only
-                Class<?> placeholderAPIClass = Class.forName("me.clip.placeholderapi.PlaceholderAPI");
-                java.lang.reflect.Method setPlaceholdersMethod = placeholderAPIClass.getMethod("setPlaceholders", Player.class, String.class);
-                title = (String) setPlaceholdersMethod.invoke(null, null, title);
-            } catch (Exception e) {
-                // Silently ignore errors for boss bar placeholders
-                if (plugin.getConfigManager().isDebugMode()) {
-                    plugin.getLogger().warning("Error processing boss bar placeholders: " + e.getMessage());
-                }
-            }
+        if (plugin.getHooksManager() != null) {
+            title = plugin.getHooksManager().applyPlaceholders(null, title);
         }
 
         return TextMessenger.formatLegacy(title);

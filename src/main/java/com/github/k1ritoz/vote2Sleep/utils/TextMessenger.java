@@ -179,6 +179,18 @@ public final class TextMessenger {
         }
     }
 
+    public static void sendClickableMessage(CommandSender sender, String input, String command, String hoverText) {
+        if (sender == null || input == null || input.isEmpty()) {
+            return;
+        }
+
+        if (ADVENTURE_AVAILABLE) {
+            AdventureMessenger.sendClickableMessage(sender, input, command, hoverText);
+        } else {
+            sender.sendMessage(formatSpigotLegacy(input));
+        }
+    }
+
     @SuppressWarnings("deprecation")
     public static void sendActionBar(Player player, String input) {
         if (player == null || input == null || input.isEmpty()) {

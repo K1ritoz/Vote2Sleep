@@ -1,6 +1,8 @@
 package com.github.k1ritoz.vote2Sleep.utils;
 
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.event.ClickEvent;
+import net.kyori.adventure.text.event.HoverEvent;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 import net.kyori.adventure.title.Title;
@@ -32,6 +34,17 @@ final class AdventureMessenger {
 
     static void sendMessage(CommandSender sender, String input) {
         sender.sendMessage(parse(input));
+    }
+
+    static void sendClickableMessage(CommandSender sender, String input, String command, String hoverText) {
+        Component component = parse(input);
+        if (command != null && !command.isBlank()) {
+            component = component.clickEvent(ClickEvent.runCommand(command));
+        }
+        if (hoverText != null && !hoverText.isBlank()) {
+            component = component.hoverEvent(HoverEvent.showText(parse(hoverText)));
+        }
+        sender.sendMessage(component);
     }
 
     static void sendActionBar(Player player, String input) {
