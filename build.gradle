@@ -98,15 +98,6 @@ tasks {
         filesMatching('plugin.yml') {
             expand props
         }
-        filesMatching('config.yml') {
-            expand props
-        }
-        filesMatching('messages_en.yml') {
-            expand props
-        }
-        filesMatching('messages_pt_br.yml') {
-            expand props
-        }
     }
 
     javadoc {

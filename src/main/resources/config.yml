@@ -8,8 +8,8 @@ config-version: "4"
 # GENERAL SETTINGS
 # ===================================
 settings:
-  # Language file to use (en, pt_br)
-  # Available: messages_en.yml, messages_pt_br.yml
+  # Language file to use (en, pt_br, de, es, fr, pl)
+  # You can also place custom messages_<lang>.yml files in plugins/Vote2Sleep/
   language: "en"
 
   # Percentage of online players required to skip night/storm (0.1 = 10%, 0.5 = 50%, etc.)
@@ -119,10 +119,6 @@ animation:
 
     # Easing curve for dawn progression: EASE_IN_OUT, EASE_IN, EASE_OUT, LINEAR
     easing: "EASE_IN_OUT"
-
-    # Deprecated: retained for backwards compatibility only.
-    # The dawn animation now advances smoothly every server tick.
-    animation-steps: 32
 
     # Title messages during animation
     title:

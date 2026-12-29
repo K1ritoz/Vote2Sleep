@@ -95,7 +95,7 @@ Aliases:
 | `/sleep cancel [world]` | `vote2sleep.cancel` | Cancel current votes in a world (works from console) |
 | `/sleep force [world]` | `vote2sleep.force` | Force skip night or storm (works from console) |
 | `/sleep config` | `vote2sleep.config` | View or modify supported settings in-game |
-| `/sleep language` | `vote2sleep.admin` | Change the active messages language until restart/reload |
+| `/sleep language` | `vote2sleep.admin` | Change the active messages language until restart/reload (`en`, `pt_br`, `de`, `es`, `fr`, `pl`, or custom) |
 
 ## 🛡️ Permissions
 
@@ -244,10 +244,16 @@ Use `/sleep enable` and `/sleep disable` to manage worlds without editing this f
 
 ## 💬 Messages
 
-Messages are stored in language-specific files:
+Messages are stored in language-specific files (selected from bStats regional usage):
 
-- `messages_en.yml`
-- `messages_pt_br.yml`
+- `messages_en.yml` (English)
+- `messages_pt_br.yml` (Português Brasileiro)
+- `messages_de.yml` (Deutsch)
+- `messages_es.yml` (Español)
+- `messages_fr.yml` (Français)
+- `messages_pl.yml` (Polski)
+
+You can also add your own `messages_<lang>.yml` inside `plugins/Vote2Sleep/`. Missing keys are automatically filled from English and obsolete keys in bundled configs/messages are cleaned up with backups created only when changes are needed.
 
 Messages support Minecraft legacy color codes (`&a`, `&#RRGGBB`) as well as MiniMessage tags (on Paper, Purpur, and Folia), plus custom placeholders such as `{current}`, `{required}`, `{remaining}`, `{world}`, and `{player}` where supported by the message.
 

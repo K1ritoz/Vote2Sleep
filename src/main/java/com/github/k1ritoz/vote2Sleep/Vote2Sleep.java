@@ -64,26 +64,7 @@ public final class Vote2Sleep extends JavaPlugin {
             }
 
             // Check for updates
-            if (configManager.isUpdateCheckEnabled()) {
-                try {
-                    // Initialize update checker
-                    this.updateChecker = new UpdateChecker(this, "https://api.github.com/repos/k1ritoz/Vote2Sleep/releases/latest");
-
-                    // Perform initial check and start periodic checking
-                    updateChecker.checkForUpdates();
-                    updateChecker.startPeriodicChecking();
-
-                    if (configManager.isDebugMode()) {
-                        getLogger().info("Update checker initialized with 24h periodic checks");
-                    }
-                } catch (Exception e) {
-                    getLogger().log(Level.WARNING, "Failed to initialize update checker", e);
-                }
-            } else {
-                if (configManager.isDebugMode()) {
-                    getLogger().info("Update checker disabled in configuration");
-                }
-            }
+            initializeUpdateChecker();
 
             getLogger().info("Vote2Sleep v" + PluginMetadata.getVersion(this) + " enabled successfully!");
             getLogger().info("Running on " + platformAdapter.getPlatformName());
@@ -244,11 +225,37 @@ public final class Vote2Sleep extends JavaPlugin {
                 hooksManager.reinitializeHooks();
             }
 
+            // Reconcile update checker state with config
+            initializeUpdateChecker();
+
             getLogger().info("Plugin reloaded successfully");
 
         } catch (Exception e) {
             getLogger().severe("Error during plugin reload: " + e.getMessage());
             throw e;
+        }
+    }
+
+    private void initializeUpdateChecker() {
+        if (updateChecker != null) {
+            updateChecker.stopPeriodicChecking();
+            updateChecker = null;
+        }
+
+        if (configManager.isUpdateCheckEnabled()) {
+            try {
+                this.updateChecker = new UpdateChecker(this, "https://api.github.com/repos/k1ritoz/Vote2Sleep/releases/latest");
+                updateChecker.checkForUpdates();
+                updateChecker.startPeriodicChecking();
+
+                if (configManager.isDebugMode()) {
+                    getLogger().info("Update checker initialized with 24h periodic checks");
+                }
+            } catch (Exception e) {
+                getLogger().log(Level.WARNING, "Failed to initialize update checker", e);
+            }
+        } else if (configManager.isDebugMode()) {
+            getLogger().info("Update checker disabled in configuration");
         }
     }
 

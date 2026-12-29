@@ -16,6 +16,8 @@ public class AutoConfigUpdater {
 
     private static final int MAX_BACKUPS_PER_FILE = 5;
     private static final String BACKUP_FOLDER_NAME = "backups";
+    private static final String CONFIG_VERSION_KEY = "config-version";
+    private static final String MESSAGE_VERSION_KEY = "message-version";
 
     private final Vote2Sleep plugin;
 
@@ -24,63 +26,17 @@ public class AutoConfigUpdater {
     }
 
     /**
-     * Automatically updates config by comparing with default config from resources
+     * Automatically updates config.yml: preserves user values, adds new keys,
+     * removes obsolete legacy keys, and keeps comments/structure intact.
      */
     public boolean updateConfigIfNeeded() {
         try {
             File userConfigFile = new File(plugin.getDataFolder(), "config.yml");
             if (!userConfigFile.exists()) {
-                return false; // Let normal config creation handle this
-            }
-
-            // Load user config and default config
-            FileConfiguration userConfig = YamlConfiguration.loadConfiguration(userConfigFile);
-            FileConfiguration defaultConfig = getDefaultConfig();
-
-            if (defaultConfig == null) {
-                plugin.getLogger().warning("Could not load default config for comparison");
                 return false;
             }
 
-            String userConfigVersion = getVersion(userConfig, "config-version");
-            String defaultConfigVersion = getVersion(defaultConfig, "config-version");
-            Set<String> missingKeys = findMissingKeys(userConfig, defaultConfig);
-            int versionComparison = compareVersions(userConfigVersion, defaultConfigVersion);
-            boolean versionBehind = versionComparison < 0;
-
-            if (versionComparison > 0) {
-                plugin.getLogger().warning("User config version " + userConfigVersion + " is newer than bundled version " + defaultConfigVersion + ". Skipping auto-update to avoid downgrading the file.");
-                return false;
-            }
-
-            if (!versionBehind && missingKeys.isEmpty()) {
-                return false;
-            }
-
-            if (missingKeys.isEmpty()) {
-                userConfig.set("config-version", defaultConfigVersion);
-                userConfig.save(userConfigFile);
-                plugin.getLogger().info("Configuration version updated from " + userConfigVersion + " to " + defaultConfigVersion);
-                return true;
-            }
-
-            plugin.getLogger().info("Updating configuration from version " + userConfigVersion + " to " + defaultConfigVersion);
-            plugin.getLogger().info("Found " + missingKeys.size() + " new configuration options");
-
-            // Backup current config
-            backupConfig(userConfigFile);
-
-            // Update config while preserving structure and comments
-            updateConfigWithComments(userConfigFile);
-
-            // Update the version in the user config
-            FileConfiguration updatedConfig = YamlConfiguration.loadConfiguration(userConfigFile);
-            updatedConfig.set("config-version", defaultConfigVersion);
-            updatedConfig.save(userConfigFile);
-
-            plugin.getLogger().info("Configuration updated successfully! Added: " + missingKeys);
-            return true;
-
+            return updateResourceFileIfNeeded(userConfigFile, "config.yml", CONFIG_VERSION_KEY, "config.yml");
         } catch (Exception e) {
             plugin.getLogger().log(Level.SEVERE, "Error updating configuration", e);
             return false;
@@ -88,73 +44,136 @@ public class AutoConfigUpdater {
     }
 
     /**
-     * Updates messages by comparing with default messages from resources
+     * Automatically updates messages_<language>.yml.
+     * For custom user languages (not bundled in the jar), falls back to messages_en.yml
+     * to append missing keys without overwriting custom translations or layout.
      */
     public boolean updateMessagesIfNeeded(String language) {
         try {
             String fileName = "messages_" + language + ".yml";
             File userMessagesFile = new File(plugin.getDataFolder(), fileName);
-
             if (!userMessagesFile.exists()) {
-                return false; // Let normal message creation handle this
-            }
-
-            // Load user messages and default messages
-            FileConfiguration userMessages = YamlConfiguration.loadConfiguration(userMessagesFile);
-            FileConfiguration defaultMessages = getDefaultMessages(language);
-
-            if (defaultMessages == null) {
-                plugin.getLogger().warning("Could not load default messages for " + language);
                 return false;
             }
 
-            String userMessageVersion = getVersion(userMessages, "message-version");
-            String defaultMessageVersion = getVersion(defaultMessages, "message-version");
-            Set<String> missingKeys = findMissingKeys(userMessages, defaultMessages);
-            int versionComparison = compareVersions(userMessageVersion, defaultMessageVersion);
-            boolean versionBehind = versionComparison < 0;
-
-            if (versionComparison > 0) {
-                plugin.getLogger().warning("User message version " + userMessageVersion + " for " + language + " is newer than bundled version " + defaultMessageVersion + ". Skipping auto-update to avoid downgrading the file.");
-                return false;
+            if (hasResource(fileName)) {
+                return updateResourceFileIfNeeded(userMessagesFile, fileName, MESSAGE_VERSION_KEY, fileName);
             }
 
-            if (!versionBehind && missingKeys.isEmpty()) {
-                return false;
-            }
-
-            if (missingKeys.isEmpty()) {
-                userMessages.set("message-version", defaultMessageVersion);
-                userMessages.save(userMessagesFile);
-                plugin.getLogger().info("Message version for " + language + " updated from " + userMessageVersion + " to " + defaultMessageVersion);
-                return true;
-            }
-
-            plugin.getLogger().info("Updating " + language + " messages from version " + userMessageVersion + " to " + defaultMessageVersion);
-            plugin.getLogger().info("Found " + missingKeys.size() + " new message keys");
-
-            // Backup current messages
-            backupMessages(userMessagesFile, language);
-
-            // Update messages while preserving structure and comments
-            updateMessagesWithComments(userMessagesFile);
-
-            // Update the version in the user messages
-            FileConfiguration updatedMessages = YamlConfiguration.loadConfiguration(userMessagesFile);
-            updatedMessages.set("message-version", defaultMessageVersion);
-            updatedMessages.save(userMessagesFile);
-
-            plugin.getLogger().info("Messages updated successfully! Added: " + missingKeys);
-            return true;
-
+            return updateCustomMessagesFileIfNeeded(userMessagesFile, language);
         } catch (Exception e) {
             plugin.getLogger().log(Level.SEVERE, "Error updating messages for " + language, e);
             return false;
         }
     }
 
-    private FileConfiguration getDefaultConfig() {
-        try (InputStream stream = plugin.getResource("config.yml")) {
+    boolean updateResourceFileIfNeeded(File userFile, String resourceName, String versionKey, String backupBaseName) throws IOException {
+        FileConfiguration userConfig = loadUtf8Yaml(userFile);
+        FileConfiguration defaultConfig = loadResourceYaml(resourceName);
+        if (defaultConfig == null) {
+            plugin.getLogger().warning("Could not load default resource '" + resourceName + "' for comparison");
+            return false;
+        }
+
+        String userVersion = getVersion(userConfig, versionKey);
+        String defaultVersion = getVersion(defaultConfig, versionKey);
+        Set<String> missingKeys = findMissingKeys(userConfig, defaultConfig);
+        Set<String> obsoleteKeys = findObsoleteKeys(userConfig, defaultConfig);
+        int versionComparison = compareVersions(userVersion, defaultVersion);
+        boolean versionBehind = versionComparison < 0;
+
+        if (versionComparison > 0) {
+            plugin.getLogger().warning(backupBaseName + " version " + userVersion +
+                    " is newer than bundled version " + defaultVersion + ". Skipping auto-update to avoid downgrading.");
+            return false;
+        }
+
+        if (!versionBehind && missingKeys.isEmpty() && obsoleteKeys.isEmpty()) {
+            return false;
+        }
+
+        if (missingKeys.isEmpty() && obsoleteKeys.isEmpty()) {
+            userConfig.set(versionKey, defaultVersion);
+            saveUtf8Yaml(userConfig, userFile);
+            plugin.getLogger().info(backupBaseName + " version updated from " + userVersion + " to " + defaultVersion);
+            return true;
+        }
+
+        plugin.getLogger().info("Updating " + backupBaseName + " from version " + userVersion + " to " + defaultVersion +
+                " (+" + missingKeys.size() + " new, -" + obsoleteKeys.size() + " legacy)");
+
+        File backupFile = backupFile(userFile, backupBaseName);
+        plugin.getLogger().info("Backed up " + backupBaseName + " to: " + backupFile.getName());
+
+        // Copy bundled template to preserve comments/structure, apply user values, set version once
+        File tempFile = File.createTempFile("vote2sleep-update-", ".yml");
+        try {
+            try (InputStream defaultStream = plugin.getResource(resourceName)) {
+                if (defaultStream == null) {
+                    throw new IOException("Default resource not found: " + resourceName);
+                }
+                Files.copy(defaultStream, tempFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            }
+
+            FileConfiguration cleanConfig = loadUtf8Yaml(tempFile);
+            transferUserValues(userConfig, cleanConfig);
+            cleanConfig.set(versionKey, defaultVersion);
+            saveUtf8Yaml(cleanConfig, userFile);
+        } finally {
+            deleteTempFile(tempFile);
+        }
+
+        if (!missingKeys.isEmpty()) {
+            plugin.getLogger().info(backupBaseName + " added: " + missingKeys);
+        }
+        if (!obsoleteKeys.isEmpty()) {
+            plugin.getLogger().info(backupBaseName + " removed legacy: " + obsoleteKeys);
+        }
+        return true;
+    }
+
+    private boolean updateCustomMessagesFileIfNeeded(File userFile, String language) throws IOException {
+        FileConfiguration defaultEn = loadResourceYaml("messages_en.yml");
+        if (defaultEn == null) {
+            return false;
+        }
+
+        FileConfiguration userMessages = loadUtf8Yaml(userFile);
+        Set<String> missingKeys = findMissingKeys(userMessages, defaultEn);
+        String userVersion = getVersion(userMessages, MESSAGE_VERSION_KEY);
+        String defaultVersion = getVersion(defaultEn, MESSAGE_VERSION_KEY);
+
+        if (missingKeys.isEmpty() && compareVersions(userVersion, defaultVersion) >= 0) {
+            return false;
+        }
+
+        File backupFile = backupFile(userFile, userFile.getName());
+        plugin.getLogger().info("Backed up custom language '" + language + "' to: " + backupFile.getName());
+
+        for (String key : missingKeys) {
+            userMessages.set(key, defaultEn.get(key));
+        }
+        if (compareVersions(userVersion, defaultVersion) < 0) {
+            userMessages.set(MESSAGE_VERSION_KEY, defaultVersion);
+        }
+        saveUtf8Yaml(userMessages, userFile);
+
+        if (!missingKeys.isEmpty()) {
+            plugin.getLogger().info("Custom language '" + language + "' received missing fallback keys: " + missingKeys);
+        }
+        return true;
+    }
+
+    private boolean hasResource(String resourceName) {
+        try (InputStream stream = plugin.getResource(resourceName)) {
+            return stream != null;
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    private FileConfiguration loadResourceYaml(String resourceName) {
+        try (InputStream stream = plugin.getResource(resourceName)) {
             if (stream == null) return null;
             return YamlConfiguration.loadConfiguration(new InputStreamReader(stream, StandardCharsets.UTF_8));
         } catch (IOException e) {
@@ -162,13 +181,14 @@ public class AutoConfigUpdater {
         }
     }
 
-    private FileConfiguration getDefaultMessages(String language) {
-        try (InputStream stream = plugin.getResource("messages_" + language + ".yml")) {
-            if (stream == null) return null;
-            return YamlConfiguration.loadConfiguration(new InputStreamReader(stream, StandardCharsets.UTF_8));
-        } catch (IOException e) {
-            return null;
+    private FileConfiguration loadUtf8Yaml(File file) throws IOException {
+        try (Reader reader = Files.newBufferedReader(file.toPath(), StandardCharsets.UTF_8)) {
+            return YamlConfiguration.loadConfiguration(reader);
         }
+    }
+
+    private void saveUtf8Yaml(FileConfiguration config, File file) throws IOException {
+        Files.writeString(file.toPath(), config.saveToString(), StandardCharsets.UTF_8);
     }
 
     private String getVersion(FileConfiguration config, String key) {
@@ -176,7 +196,7 @@ public class AutoConfigUpdater {
         return version == null ? "1.0" : String.valueOf(version);
     }
 
-    private int compareVersions(String currentVersion, String defaultVersion) {
+    int compareVersions(String currentVersion, String defaultVersion) {
         int[] currentParts = parseVersion(currentVersion);
         int[] defaultParts = parseVersion(defaultVersion);
         int maxLength = Math.max(currentParts.length, defaultParts.length);
@@ -184,43 +204,51 @@ public class AutoConfigUpdater {
         for (int i = 0; i < maxLength; i++) {
             int current = i < currentParts.length ? currentParts[i] : 0;
             int latest = i < defaultParts.length ? defaultParts[i] : 0;
-
             if (current != latest) {
                 return Integer.compare(current, latest);
             }
         }
-
         return 0;
     }
 
     private int[] parseVersion(String version) {
         String[] parts = version.split("\\.");
         int[] parsed = new int[parts.length];
-
         for (int i = 0; i < parts.length; i++) {
             String numericPart = parts[i].replaceAll("[^0-9]", "");
             parsed[i] = numericPart.isEmpty() ? 0 : Integer.parseInt(numericPart);
         }
-
         return parsed;
     }
 
-    private Set<String> findMissingKeys(FileConfiguration userConfig, FileConfiguration defaultConfig) {
+    Set<String> findMissingKeys(FileConfiguration userConfig, FileConfiguration defaultConfig) {
         Set<String> missingKeys = new TreeSet<>();
         Set<String> defaultKeys = getAllKeys(defaultConfig);
         Set<String> userKeys = getAllKeys(userConfig);
 
-        // Find keys that exist in default but not in user config
         for (String key : defaultKeys) {
-            if (!userKeys.contains(key)) {
-                // Skip version keys as they're automatically managed
-                if (!key.equals("config-version") && !key.equals("message-version")) {
-                    missingKeys.add(key);
-                }
+            if (!userKeys.contains(key) && !isVersionKey(key)) {
+                missingKeys.add(key);
             }
         }
-
         return missingKeys;
+    }
+
+    Set<String> findObsoleteKeys(FileConfiguration userConfig, FileConfiguration defaultConfig) {
+        Set<String> obsoleteKeys = new TreeSet<>();
+        Set<String> defaultKeys = getAllKeys(defaultConfig);
+        Set<String> userKeys = getAllKeys(userConfig);
+
+        for (String key : userKeys) {
+            if (!defaultKeys.contains(key) && !isVersionKey(key)) {
+                obsoleteKeys.add(key);
+            }
+        }
+        return obsoleteKeys;
+    }
+
+    private boolean isVersionKey(String key) {
+        return CONFIG_VERSION_KEY.equals(key) || MESSAGE_VERSION_KEY.equals(key);
     }
 
     private Set<String> getAllKeys(FileConfiguration config) {
@@ -247,14 +275,19 @@ public class AutoConfigUpdater {
         }
     }
 
-    private void backupConfig(File configFile) throws IOException {
-        File backupFile = backupFile(configFile, "config.yml");
-        plugin.getLogger().info("Configuration backed up to: " + backupFile.getName());
-    }
+    private void transferUserValues(FileConfiguration userConfig, FileConfiguration cleanConfig) {
+        Set<String> userKeys = getAllKeys(userConfig);
 
-    private void backupMessages(File messagesFile, String language) throws IOException {
-        File backupFile = backupFile(messagesFile, "messages_" + language + ".yml");
-        plugin.getLogger().info("Messages backed up to: " + backupFile.getName());
+        for (String key : userKeys) {
+            if (!isVersionKey(key) && cleanConfig.contains(key)) {
+                Object userValue = userConfig.get(key);
+                cleanConfig.set(key, userValue);
+
+                if (isDebugMode()) {
+                    plugin.getLogger().info("Preserved user setting: " + key + " = " + userValue);
+                }
+            }
+        }
     }
 
     private File backupFile(File sourceFile, String fileName) throws IOException {
@@ -304,103 +337,6 @@ public class AutoConfigUpdater {
 
     private boolean isDebugMode() {
         return plugin.getConfigManager() != null && plugin.getConfigManager().isDebugMode();
-    }
-
-    /**
-     * Updates config file while preserving comments and structure
-     */
-    private void updateConfigWithComments(File userConfigFile) throws IOException {
-        // Simpler and more reliable approach:
-        // 1. Load user values
-        // 2. Copy default config structure
-        // 3. Override with user values
-        // 4. Write clean, organized result
-
-        FileConfiguration userConfig = YamlConfiguration.loadConfiguration(userConfigFile);
-
-        // Create a temporary file with the default structure
-        File tempFile = File.createTempFile("vote2sleep-config-update", ".yml");
-
-        try {
-            // Copy default config to temp file
-            try (InputStream defaultStream = plugin.getResource("config.yml")) {
-                if (defaultStream == null) {
-                    throw new IOException("Default config resource not found");
-                }
-                Files.copy(defaultStream, tempFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
-            }
-
-            // Load the clean default structure
-            FileConfiguration cleanConfig = YamlConfiguration.loadConfiguration(tempFile);
-
-            // Override default values with user's custom values
-            transferUserValues(userConfig, cleanConfig);
-
-            // Save the clean, organized config
-            cleanConfig.save(userConfigFile);
-
-        } finally {
-            // Clean up temp file
-            deleteTempFile(tempFile);
-        }
-    }
-
-    /**
-     * Transfer user's custom values to the clean config structure
-     */
-    private void transferUserValues(FileConfiguration userConfig, FileConfiguration cleanConfig) {
-        // Get all keys from user config (excluding version)
-        Set<String> userKeys = getAllKeys(userConfig);
-
-        for (String key : userKeys) {
-            if (!key.equals("config-version") && !key.equals("message-version")) {
-                // If the key exists in clean config, transfer the user's value
-                if (cleanConfig.contains(key)) {
-                    Object userValue = userConfig.get(key);
-                    cleanConfig.set(key, userValue);
-
-                    if (isDebugMode()) {
-                        plugin.getLogger().info("Preserved user setting: " + key + " = " + userValue);
-                    }
-                }
-            }
-        }
-    }
-
-    /**
-     * Updates messages file while preserving comments and structure
-     */
-    private void updateMessagesWithComments(File userMessagesFile) throws IOException {
-        // Same clean approach for messages
-        FileConfiguration userMessages = YamlConfiguration.loadConfiguration(userMessagesFile);
-
-        String language = userMessagesFile.getName().replace("messages_", "").replace(".yml", "");
-
-        // Create a temporary file with the default structure
-        File tempFile = File.createTempFile("vote2sleep-messages-update", ".yml");
-
-        try {
-            // Copy default messages to temp file
-            try (InputStream defaultStream = plugin.getResource("messages_" + language + ".yml")) {
-                if (defaultStream == null) {
-                    throw new IOException("Default messages resource not found: messages_" + language + ".yml");
-                }
-                Files.copy(defaultStream, tempFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
-            }
-
-            // Load the clean default structure
-            FileConfiguration cleanMessages = YamlConfiguration.loadConfiguration(tempFile);
-
-            // Override default values with user's custom values
-            transferUserValues(userMessages, cleanMessages);
-
-            // Save the clean, organized messages
-            cleanMessages.save(userMessagesFile);
-
-        } finally {
-            // Clean up temp file
-            deleteTempFile(tempFile);
-        }
     }
 
     private void deleteTempFile(File tempFile) {
