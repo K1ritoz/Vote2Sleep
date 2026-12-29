@@ -138,7 +138,10 @@ public class Vote2SleepPlaceholders extends PlaceholderExpansion {
                     return plugin.getVoteManager().isPlayerAfk(player) ? "Yes" : "No";
 
                 case "total_players":
-                    return String.valueOf(plugin.getVoteManager().getRealPlayers(world).size());
+                    return String.valueOf(plugin.getVoteManager().getVisibleRealPlayers(world).size());
+
+                case "vanished_players":
+                    return String.valueOf(plugin.getHooksManager().getVanishedPlayerCount(world.getPlayers()));
 
                 case "time_formatted":
                     return formatTime(world.getTime());

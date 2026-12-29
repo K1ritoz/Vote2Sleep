@@ -31,8 +31,8 @@ public class WorldEventListener implements Listener {
     public void onWorldUnload(WorldUnloadEvent event) {
         World world = event.getWorld();
 
-        // Clear any pending votes, animations, and tasks for this world
-        plugin.getVoteManager().clearVotes(world);
+        // Clear pending votes, boss bar references, animations, and tasks for this world
+        plugin.getVoteManager().unloadWorld(world);
         if (plugin.getDawnAnimationManager() != null) {
             plugin.getDawnAnimationManager().stopDawnAnimation(world);
         }

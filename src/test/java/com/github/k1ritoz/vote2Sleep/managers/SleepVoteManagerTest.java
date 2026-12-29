@@ -1,21 +1,26 @@
 package com.github.k1ritoz.vote2Sleep.managers;
 
 import com.github.k1ritoz.vote2Sleep.Vote2Sleep;
+import com.github.k1ritoz.vote2Sleep.api.events.SleepVoteEvent;
 import com.github.k1ritoz.vote2Sleep.config.ConfigurationManager;
 import com.github.k1ritoz.vote2Sleep.platform.PlatformAdapter;
 import org.bukkit.GameMode;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Server;
 import org.bukkit.World;
+import org.bukkit.boss.BossBar;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.PluginManager;
 import org.bukkit.scheduler.BukkitTask;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
 
+import java.lang.reflect.Field;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.logging.Logger;
 
@@ -184,5 +189,81 @@ class SleepVoteManagerTest {
         when(world.getPlayers()).thenReturn(List.of(p1, p2));
         manager.reevaluateVotes(world);
         verify(platform, times(1)).runTaskLater(any(Runnable.class), eq(60L));
+    }
+
+    @Test
+    void excludesVanishedPlayersFromEligibilityAndVisibleCount() {
+        Player visible1 = mockPlayer("Alice", GameMode.SURVIVAL, false, false);
+        Player visible2 = mockPlayer("Bob", GameMode.SURVIVAL, false, false);
+        Player vanished = mockPlayer("Admin", GameMode.SURVIVAL, false, false);
+        when(hooks.isVanished(vanished)).thenReturn(true);
+        when(world.getPlayers()).thenReturn(List.of(visible1, visible2, vanished));
+
+        assertEquals(2, manager.getEligiblePlayerCount(world));
+        assertEquals(2, manager.getVisibleRealPlayers(world).size());
+        assertEquals(1, manager.getRequiredVotes(world));
+    }
+
+    @Test
+    void firesSleepVoteEventWhenVoteIsCast() {
+        Player p1 = mockPlayer("Alice", GameMode.SURVIVAL, false, false);
+        Player p2 = mockPlayer("Bob", GameMode.SURVIVAL, false, false);
+        when(world.getPlayers()).thenReturn(List.of(p1, p2));
+
+        manager.startSleepVote(p1);
+
+        verify(pluginManager, atLeastOnce()).callEvent(any(SleepVoteEvent.class));
+    }
+
+    @Test
+    void skipsNightOnlyIfStillCanSleepWhenCountdownEnds() {
+        Player p1 = mockPlayer("Alice", GameMode.SURVIVAL, false, false);
+        when(world.getPlayers()).thenReturn(List.of(p1));
+        when(world.getTime()).thenReturn(14000L);
+
+        ArgumentCaptor<Runnable> runnableCaptor = ArgumentCaptor.forClass(Runnable.class);
+        manager.startSleepVote(p1);
+        verify(platform).runTaskLater(runnableCaptor.capture(), eq(60L));
+
+        // Dawn breaks naturally before the countdown expires
+        when(world.getTime()).thenReturn(1000L);
+        when(world.hasStorm()).thenReturn(false);
+        when(world.isThundering()).thenReturn(false);
+
+        runnableCaptor.getValue().run();
+
+        assertEquals(0, manager.getCurrentVotes(world));
+        verify(world, never()).setFullTime(anyLong());
+    }
+
+    @Test
+    void unvotePlayerHandlesNotVotedAndVotedStates() {
+        Player p1 = mockPlayer("Alice", GameMode.SURVIVAL, false, false);
+        Player p2 = mockPlayer("Bob", GameMode.SURVIVAL, false, false);
+        Player p3 = mockPlayer("Charlie", GameMode.SURVIVAL, false, false);
+        when(world.getPlayers()).thenReturn(List.of(p1, p2, p3));
+
+        manager.unvotePlayer(p1);
+        verify(messages).sendMessage(p1, "not-voted");
+
+        manager.startSleepVote(p1);
+        assertTrue(manager.hasPlayerVoted(p1));
+        manager.unvotePlayer(p1);
+        assertFalse(manager.hasPlayerVoted(p1));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void unloadWorldRemovesBossBarReference() throws Exception {
+        BossBar bar = mock(BossBar.class);
+        Field field = SleepVoteManager.class.getDeclaredField("worldBossBars");
+        field.setAccessible(true);
+        Map<UUID, BossBar> bossBars = (Map<UUID, BossBar>) field.get(manager);
+        bossBars.put(world.getUID(), bar);
+
+        manager.unloadWorld(world);
+
+        assertFalse(bossBars.containsKey(world.getUID()));
+        verify(bar, atLeastOnce()).removeAll();
     }
 }

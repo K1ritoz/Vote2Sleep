@@ -81,6 +81,9 @@ display:
   actionbar:
     enabled: true
 
+  # Make the vote-cast chat message clickable to run /sleep (Paper/Purpur/Folia)
+  clickable-vote-message: true
+
 # ===================================
 # EFFECTS SETTINGS
 # ===================================
@@ -205,6 +208,10 @@ advanced:
 
   # Ignore NPCs (Citizens, FancyNpcs, ZNPCsPlus, metadata "NPC") from vote counts and displays
   ignore-npcs: true
+
+  # Ignore vanished staff (EssentialsX, CMI, SuperVanish, PremiumVanish, metadata "vanished")
+  # Prevents vanished players from blocking votes or leaking their presence
+  ignore-vanished: true
 
   # Game modes exempt from voting
   exempt-gamemodes:

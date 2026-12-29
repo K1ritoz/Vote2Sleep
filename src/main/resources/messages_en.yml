@@ -22,7 +22,9 @@ bed-interaction-disabled: "&cBed interaction is disabled! Use /sleep instead to 
 
 # Vote messages
 vote-removed: "&aYour sleep vote has been removed!"
+not-voted: "&cYou haven't voted for sleep yet!"
 vote-cast: "&a{current}&7/&a{required} &7players voted for sleep! &8(&c{remaining} &7remaining)"
+vote-cast-hover: "&aClick to vote for sleep (&e/sleep&a)"
 vote-timeout: "&cSleep vote has timed out! All votes have been cleared."
 
 # Skip messages
@@ -81,6 +83,7 @@ dawn-animation-active: "&eThe vote has already been completed! Wait for the dawn
 help:
   header: "&b&l=== Vote2Sleep Help ==="
   vote: "&e/sleep &7- Vote to skip night or storm"
+  unvote: "&e/sleep unvote &7- Remove your sleep vote"
   status: "&e/sleep status &7- Check current vote status"
   enable: "&e/sleep enable &7- Enable plugin in current world"
   disable: "&e/sleep disable &7- Disable plugin in current world"
@@ -88,6 +91,7 @@ help:
   stats: "&e/sleep stats &7- View plugin statistics"
   cancel: "&e/sleep cancel &7- Cancel current votes"
   force: "&e/sleep force &7- Force skip night/storm"
+  debug: "&e/sleep debug [player] &7- Inspect AFK/NPC/vanish & vote diagnostics"
   help: "&e/sleep help &7- Show this help message"
 
 # ===================================

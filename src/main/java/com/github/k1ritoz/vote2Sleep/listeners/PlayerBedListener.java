@@ -33,31 +33,22 @@ public class PlayerBedListener implements Listener {
             return;
         }
 
-        // For Folia compatibility - schedule task based on detected platform
+        // Verify player is still online and actually sleeping on all platforms (prevents same-tick race)
         try {
-            if (plugin.getPlatformAdapter().getPlatformName().equals("Folia")) {
-                // Use player-specific scheduler for Folia
-                plugin.getPlatformAdapter().runTaskLaterForPlayer(player, (p) -> {
-                    if (p.isOnline() && p.isSleeping()) {
-                        // Additional safety checks
-                        plugin.getVoteManager().startSleepVoteFromBed(p);
-                    }
-                }, 2L); // Slightly longer delay for Folia
-            } else {
-                // Use standard scheduler for other platforms
-                plugin.getPlatformAdapter().runTaskLaterForPlayer(player, (p) -> {
-                    if (p.isOnline()) {
-                        // Safety check
-                        plugin.getVoteManager().startSleepVoteFromBed(p);
-                    }
-                }, 1L);
-            }
+            long delay = plugin.getPlatformAdapter().getPlatformName().equals("Folia") ? 2L : 1L;
+            plugin.getPlatformAdapter().runTaskLaterForPlayer(player, (p) -> {
+                if (p.isOnline() && p.isSleeping()) {
+                    plugin.getVoteManager().startSleepVoteFromBed(p);
+                }
+            }, delay);
         } catch (Exception e) {
             plugin.getLogger().warning("Error scheduling sleep vote for player " + player.getName() + ": " + e.getMessage());
 
-            // Fallback: try to start vote immediately
+            // Fallback: try to start vote immediately if still sleeping
             try {
-                plugin.getVoteManager().startSleepVoteFromBed(player);
+                if (player.isOnline() && player.isSleeping()) {
+                    plugin.getVoteManager().startSleepVoteFromBed(player);
+                }
             } catch (Exception fallbackError) {
                 plugin.getLogger().severe("Failed to start sleep vote even with fallback: " + fallbackError.getMessage());
             }

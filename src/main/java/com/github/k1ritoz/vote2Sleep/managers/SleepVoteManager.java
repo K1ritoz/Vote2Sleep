@@ -12,6 +12,7 @@ import org.bukkit.attribute.AttributeInstance;
 import org.bukkit.boss.BarColor;
 import org.bukkit.boss.BarStyle;
 import org.bukkit.boss.BossBar;
+import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 import org.bukkit.scheduler.BukkitTask;
 
@@ -64,7 +65,9 @@ public class SleepVoteManager {
      * Internal method for processing sleep votes
      */
     private void startSleepVoteInternal(Player player) {
-        plugin.getHooksManager().recordPlayerActivity(player);
+        if (plugin.getHooksManager() != null && !plugin.getHooksManager().isNpc(player)) {
+            plugin.getHooksManager().recordPlayerActivity(player);
+        }
 
         World world = player.getWorld();
 
@@ -140,6 +143,10 @@ public class SleepVoteManager {
         worldData.addVote(vote);
         lastVoteTimes.put(player.getUniqueId(), System.currentTimeMillis());
 
+        // Fire public SleepVoteEvent
+        SleepVoteEvent voteEvent = new SleepVoteEvent(player, world, vote, getCurrentVotes(world));
+        Bukkit.getPluginManager().callEvent(voteEvent);
+
         // Update displays
         updateBossBar(world);
         sendVoteMessage(world);
@@ -161,6 +168,16 @@ public class SleepVoteManager {
 
     public void removeSleepVote(Player player) {
         removeVoteFromWorld(player, player.getWorld(), true);
+    }
+
+    public void unvotePlayer(Player player) {
+        World world = player.getWorld();
+        WorldData worldData = worldDataMap.get(world.getUID());
+        if (worldData == null || !worldData.hasPlayerVoted(player.getUniqueId())) {
+            plugin.getMessageManager().sendMessage(player, "not-voted");
+            return;
+        }
+        removeVoteFromWorld(player, world, true);
     }
 
     private void removeVoteFromWorld(Player player, World world, boolean notifyPlayer) {
@@ -266,6 +283,12 @@ public class SleepVoteManager {
         // Use global scheduler for the countdown, but world operations will use region scheduler
         BukkitTask task = plugin.getPlatformAdapter().runTaskLater(() -> {
             try {
+                // Verify night/storm is still active before executing skip
+                if (!canSleep(world)) {
+                    clearVotes(world);
+                    return;
+                }
+
                 // Final check before executing skip
                 if (areRequirementsMet(world)) {
                     executeNightSkip(world);
@@ -314,6 +337,10 @@ public class SleepVoteManager {
      * Executes night skip with optional dawn animation
      */
     private void executeNightSkip(World world) {
+        if (!canSleep(world)) {
+            clearVotes(world);
+            return;
+        }
         if (!areRequirementsMet(world)) {
             return;
         }
@@ -466,8 +493,16 @@ public class SleepVoteManager {
                 .toList();
     }
 
+    public List<Player> getVisibleRealPlayers(World world) {
+        return world.getPlayers().stream()
+                .filter(p -> plugin.getHooksManager() == null ||
+                        (!plugin.getHooksManager().isNpc(p) && !plugin.getHooksManager().isVanished(p)))
+                .toList();
+    }
+
     public boolean isExemptByRule(Player player) {
-        if (plugin.getHooksManager() != null && plugin.getHooksManager().isNpc(player)) {
+        if (plugin.getHooksManager() != null &&
+                (plugin.getHooksManager().isNpc(player) || plugin.getHooksManager().isVanished(player))) {
             return true;
         }
 
@@ -785,11 +820,25 @@ public class SleepVoteManager {
             return;
         }
 
-        plugin.getMessageManager().sendWorldMessage(world, "vote-cast", Map.of(
+        Map<String, String> placeholders = Map.of(
                 "current", String.valueOf(currentVotes),
                 "required", String.valueOf(requiredVotes),
-                "remaining", String.valueOf(requiredVotes - currentVotes)
-        ));
+                "remaining", String.valueOf(Math.max(0, requiredVotes - currentVotes))
+        );
+
+        if (!plugin.getConfigManager().isClickableVoteMessageEnabled()) {
+            plugin.getMessageManager().sendWorldMessage(world, "vote-cast", placeholders);
+            return;
+        }
+
+        for (Player player : getRealPlayers(world)) {
+            if (!worldData.hasPlayerVoted(player.getUniqueId()) && !isExemptByRule(player)) {
+                plugin.getMessageManager().sendClickableMessage(
+                        player, "vote-cast", placeholders, "/sleep", "vote-cast-hover");
+            } else {
+                plugin.getMessageManager().sendMessage(player, "vote-cast", placeholders);
+            }
+        }
     }
 
     private void playVoteEffects(World world, Player voter) {
@@ -823,6 +872,21 @@ public class SleepVoteManager {
         cancelSkipTask(world);
         cancelVoteTimeoutTask(world);
         cancelNightCheckTask(world);
+    }
+
+    public void unloadWorld(World world) {
+        if (world == null) {
+            return;
+        }
+        clearVotes(world);
+        BossBar bossBar = worldBossBars.remove(world.getUID());
+        if (bossBar != null) {
+            try {
+                bossBar.removeAll();
+            } catch (Exception ignored) {
+                // Ignore boss bar cleanup error on unloaded world
+            }
+        }
     }
 
     private void cancelSkipTask(World world) {
@@ -895,41 +959,55 @@ public class SleepVoteManager {
     }
 
     public void forceSkip(World world, Player initiator) {
+        forceSkip(world, (CommandSender) initiator);
+    }
+
+    public void forceSkip(World world, CommandSender initiator) {
         if (!plugin.getConfigManager().isWorldEnabled(world)) {
             plugin.getMessageManager().sendMessage(initiator, "world-not-enabled");
             return;
         }
 
-        // Don't allow force skip during dawn animation
         if (plugin.getDawnAnimationManager().isAnimating(world)) {
             plugin.getMessageManager().sendMessage(initiator, "dawn-animation-active");
+            return;
+        }
+
+        if (!canSleep(world)) {
+            plugin.getMessageManager().sendMessage(initiator, "cannot-sleep-now");
             return;
         }
 
         // Clear any existing votes before forcing skip
         clearVotes(world);
 
-        // Create a vote list with just the initiator
+        UUID initiatorUuid = initiator instanceof Player p ? p.getUniqueId() : new UUID(0L, 0L);
+        Location initiatorLoc = initiator instanceof Player p ? p.getLocation() : world.getSpawnLocation();
         List<SleepVote> fakeVotes = List.of(new SleepVote(
-                initiator.getUniqueId(),
+                initiatorUuid,
                 initiator.getName(),
                 LocalDateTime.now(),
-                initiator.getLocation()
+                initiatorLoc
         ));
 
-        // Perform skip actions
-        performSkipActions(world, fakeVotes, true);
+        boolean shouldAnimate = plugin.getConfigManager().isDawnAnimationEnabled() &&
+                isNight(world) &&
+                plugin.getConfigManager().isNightSkipAllowed();
 
-        // Fire post-skip event
-        NightSkipEvent skipEvent = new NightSkipEvent(world, fakeVotes);
-        Bukkit.getPluginManager().callEvent(skipEvent);
+        if (shouldAnimate) {
+            plugin.getDawnAnimationManager().startDawnAnimation(world, () -> {
+                performSkipActions(world, fakeVotes, false);
+                Bukkit.getPluginManager().callEvent(new NightSkipEvent(world, fakeVotes));
+            });
+        } else {
+            performSkipActions(world, fakeVotes, true);
+            Bukkit.getPluginManager().callEvent(new NightSkipEvent(world, fakeVotes));
+        }
 
-        // Save statistics if enabled
         if (plugin.getConfigManager().isDatabaseEnabled()) {
             plugin.getDatabaseManager().saveSkipEvent(world, fakeVotes);
         }
 
-        // Send force skip message
         plugin.getMessageManager().sendWorldMessage(world, "force-skip-by-admin",
                 Map.of("admin", initiator.getName()));
     }

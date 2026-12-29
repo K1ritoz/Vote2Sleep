@@ -3,6 +3,7 @@ package com.github.k1ritoz.vote2Sleep.managers;
 import com.github.k1ritoz.vote2Sleep.Vote2Sleep;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
+import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.metadata.MetadataValue;
 import org.bukkit.plugin.Plugin;
@@ -13,6 +14,7 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -24,6 +26,7 @@ import java.util.logging.Level;
 public class HooksManager {
 
     private static final String[] AFK_METHOD_NAMES = {"isAfk", "isAFK", "getAfk", "getAFK"};
+    private static final String[] VANISH_METHOD_NAMES = {"isVanished", "isHidden", "getVanished"};
     private static final String[] AFK_METADATA_KEYS = {"afk", "AFK", "isAfk", "is_afk", "essentials_afk", "cmi_afk"};
     private static final String[] GENERIC_AFK_METHOD_NAMES = {
             "isAfk", "isAFK", "isPlayerAfk", "isPlayerAFK",
@@ -37,13 +40,28 @@ public class HooksManager {
     private final Vote2Sleep plugin;
     private final List<AfkHook> afkHooks = new CopyOnWriteArrayList<>();
     private final ConcurrentMap<UUID, Long> lastActivityByPlayer = new ConcurrentHashMap<>();
+    private final ConcurrentMap<Class<?>, Optional<Method>> afkMethodCache = new ConcurrentHashMap<>();
+    private final ConcurrentMap<Class<?>, Optional<Method>> vanishMethodCache = new ConcurrentHashMap<>();
     private final ThreadLocal<Boolean> resolvingPlaceholderAfk = ThreadLocal.withInitial(() -> false);
 
     private volatile boolean placeholderAPIHooked = false;
     private volatile Vote2SleepPlaceholders placeholderExpansion = null;
+    private volatile Method placeholderApiSetMethod = null;
+
     private volatile boolean citizensHooked = false;
     private volatile Method citizensGetNpcRegistryMethod = null;
     private volatile Method citizensIsNpcMethod = null;
+
+    private volatile Plugin essentialsPlugin = null;
+    private volatile Method essentialsGetUserByPlayer = null;
+    private volatile Method essentialsGetUserByName = null;
+
+    private volatile Plugin cmiPlugin = null;
+    private volatile Method cmiGetInstanceMethod = null;
+    private volatile Method cmiGetPlayerManagerMethod = null;
+    private volatile Method cmiGetUserByUuid = null;
+    private volatile Method cmiGetUserByPlayer = null;
+    private volatile Method cmiGetUserByName = null;
 
     public HooksManager(Vote2Sleep plugin) {
         this.plugin = plugin;
@@ -77,7 +95,7 @@ public class HooksManager {
             Class<?> citizensApiClass = Class.forName("net.citizensnpcs.api.CitizensAPI");
             Method getRegistry = citizensApiClass.getMethod("getNPCRegistry");
             Class<?> npcRegistryClass = Class.forName("net.citizensnpcs.api.npc.NPCRegistry");
-            Method isNpc = npcRegistryClass.getMethod("isNPC", org.bukkit.entity.Entity.class);
+            Method isNpc = npcRegistryClass.getMethod("isNPC", Entity.class);
             this.citizensGetNpcRegistryMethod = getRegistry;
             this.citizensIsNpcMethod = isNpc;
             this.citizensHooked = true;
@@ -114,12 +132,57 @@ public class HooksManager {
         return false;
     }
 
+    @SuppressWarnings("deprecation")
+    public boolean isVanished(Player player) {
+        if (player == null || !plugin.getConfigManager().shouldIgnoreVanished() || isNpc(player)) {
+            return false;
+        }
+
+        // Standard metadata flag used by SuperVanish, PremiumVanish, EssentialsX, CMI, VanishNoPacket, etc.
+        if (player.hasMetadata("vanished")) {
+            for (MetadataValue meta : player.getMetadata("vanished")) {
+                if (meta != null && meta.asBoolean()) {
+                    return true;
+                }
+            }
+        }
+
+        if (essentialsPlugin != null) {
+            Object user = getEssentialsUser(player);
+            if (Boolean.TRUE.equals(invokeCachedBoolean(user, vanishMethodCache, VANISH_METHOD_NAMES).orElse(false))) {
+                return true;
+            }
+        }
+
+        if (cmiPlugin != null) {
+            Object user = getCmiUser(player);
+            if (Boolean.TRUE.equals(invokeCachedBoolean(user, vanishMethodCache, VANISH_METHOD_NAMES).orElse(false))) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    public int getVanishedPlayerCount(Iterable<Player> players) {
+        int count = 0;
+        for (Player player : players) {
+            if (!isNpc(player) && isVanished(player)) {
+                count++;
+            }
+        }
+        return count;
+    }
+
     public void handlePluginEnable(String pluginName) {
         if (pluginName == null || pluginName.equalsIgnoreCase(plugin.getName())) {
             return;
         }
 
-        Set<String> watched = new HashSet<>(Set.of("PlaceholderAPI", "Essentials", "CMI", "Citizens", "FancyNpcs", "ZNPCsPlus"));
+        Set<String> watched = new HashSet<>(Set.of(
+                "PlaceholderAPI", "Essentials", "CMI", "Citizens", "FancyNpcs", "ZNPCsPlus",
+                "SuperVanish", "PremiumVanish"
+        ));
         for (String genericName : plugin.getConfigManager().getGenericAfkPluginNames()) {
             if (genericName != null && !genericName.isBlank()) {
                 watched.add(genericName);
@@ -134,6 +197,7 @@ public class HooksManager {
     }
 
     private void initializePlaceholderAPI() {
+        placeholderApiSetMethod = null;
         if (Bukkit.getPluginManager().getPlugin("PlaceholderAPI") == null) {
             plugin.getLogger().info("PlaceholderAPI not found");
             return;
@@ -146,7 +210,8 @@ public class HooksManager {
             }
 
             Class.forName("me.clip.placeholderapi.expansion.PlaceholderExpansion");
-            Class.forName("me.clip.placeholderapi.PlaceholderAPI");
+            Class<?> placeholderAPIClass = Class.forName("me.clip.placeholderapi.PlaceholderAPI");
+            placeholderApiSetMethod = placeholderAPIClass.getMethod("setPlaceholders", Player.class, String.class);
 
             placeholderExpansion = new Vote2SleepPlaceholders(plugin);
             if (placeholderExpansion.register()) {
@@ -162,8 +227,57 @@ public class HooksManager {
         }
     }
 
+    public String applyPlaceholders(Player player, String text) {
+        if (!placeholderAPIHooked || placeholderApiSetMethod == null || text == null || text.isEmpty()) {
+            return text;
+        }
+
+        try {
+            Object result = placeholderApiSetMethod.invoke(null, player, text);
+            return result instanceof String s ? s : text;
+        } catch (ReflectiveOperationException e) {
+            if (plugin.getConfigManager().isDebugMode()) {
+                plugin.getLogger().warning("Error processing PlaceholderAPI placeholders: " + e.getMessage());
+            }
+            return text;
+        }
+    }
+
     private void initializeAfkHooks() {
         afkHooks.clear();
+        clearPluginHandles();
+
+        // Always cache Essentials/CMI handles when present (used for both AFK and vanish checks)
+        Plugin essentials = getEnabledPlugin("Essentials");
+        if (essentials != null) {
+            this.essentialsPlugin = essentials;
+            this.essentialsGetUserByPlayer = findMethod(essentials.getClass(), "getUser", Player.class);
+            this.essentialsGetUserByName = findMethod(essentials.getClass(), "getUser", String.class);
+        }
+
+        Plugin cmi = getEnabledPlugin("CMI");
+        if (cmi != null) {
+            this.cmiPlugin = cmi;
+            try {
+                Class<?> cmiClass = Class.forName("com.Zrips.CMI.CMI");
+                this.cmiGetInstanceMethod = findMethod(cmiClass, "getInstance");
+            } catch (ClassNotFoundException ignored) {
+                this.cmiGetInstanceMethod = null;
+            }
+            Object cmiInstance = resolveCmiInstance();
+            if (cmiInstance != null) {
+                this.cmiGetPlayerManagerMethod = findMethod(cmiInstance.getClass(), "getPlayerManager");
+            }
+            if (this.cmiGetPlayerManagerMethod == null) {
+                this.cmiGetPlayerManagerMethod = findMethod(cmi.getClass(), "getPlayerManager");
+            }
+            Object playerManager = resolveCmiPlayerManager();
+            if (playerManager != null) {
+                this.cmiGetUserByUuid = findMethod(playerManager.getClass(), "getUser", UUID.class);
+                this.cmiGetUserByPlayer = findMethod(playerManager.getClass(), "getUser", Player.class);
+                this.cmiGetUserByName = findMethod(playerManager.getClass(), "getUser", String.class);
+            }
+        }
 
         if (!plugin.getConfigManager().isAfkDetectionEnabled()) {
             plugin.getLogger().info("AFK detection disabled in configuration");
@@ -186,20 +300,14 @@ public class HooksManager {
     }
 
     private void registerExternalAfkHooks() {
-        if (plugin.getConfigManager().isEssentialsAfkHookEnabled()) {
-            Plugin essentials = getEnabledPlugin("Essentials");
-            if (essentials != null) {
-                afkHooks.add(new EssentialsAfkHook(essentials));
-                plugin.getLogger().info("Essentials AFK hook enabled");
-            }
+        if (plugin.getConfigManager().isEssentialsAfkHookEnabled() && essentialsPlugin != null) {
+            afkHooks.add(new EssentialsAfkHook());
+            plugin.getLogger().info("Essentials AFK hook enabled");
         }
 
-        if (plugin.getConfigManager().isCmiAfkHookEnabled()) {
-            Plugin cmi = getEnabledPlugin("CMI");
-            if (cmi != null) {
-                afkHooks.add(new CmiAfkHook(cmi));
-                plugin.getLogger().info("CMI AFK hook enabled");
-            }
+        if (plugin.getConfigManager().isCmiAfkHookEnabled() && cmiPlugin != null) {
+            afkHooks.add(new CmiAfkHook());
+            plugin.getLogger().info("CMI AFK hook enabled");
         }
 
         if (plugin.getConfigManager().isPlaceholderApiAfkHookEnabled() && placeholderAPIHooked) {
@@ -234,6 +342,20 @@ public class HooksManager {
         return null;
     }
 
+    private void clearPluginHandles() {
+        essentialsPlugin = null;
+        essentialsGetUserByPlayer = null;
+        essentialsGetUserByName = null;
+        cmiPlugin = null;
+        cmiGetInstanceMethod = null;
+        cmiGetPlayerManagerMethod = null;
+        cmiGetUserByUuid = null;
+        cmiGetUserByPlayer = null;
+        cmiGetUserByName = null;
+        afkMethodCache.clear();
+        vanishMethodCache.clear();
+    }
+
     /**
      * Re-initialize hooks (useful for plugin reloads)
      */
@@ -242,10 +364,12 @@ public class HooksManager {
 
         placeholderAPIHooked = false;
         placeholderExpansion = null;
+        placeholderApiSetMethod = null;
         citizensHooked = false;
         citizensGetNpcRegistryMethod = null;
         citizensIsNpcMethod = null;
         afkHooks.clear();
+        clearPluginHandles();
 
         initializeHooks();
     }
@@ -280,21 +404,89 @@ public class HooksManager {
     }
 
     public void recordPlayerActivity(Player player) {
+        if (player == null || isNpc(player)) {
+            return;
+        }
         lastActivityByPlayer.put(player.getUniqueId(), System.currentTimeMillis());
     }
 
     public void forgetPlayerActivity(Player player) {
-        lastActivityByPlayer.remove(player.getUniqueId());
+        if (player != null) {
+            lastActivityByPlayer.remove(player.getUniqueId());
+        }
+    }
+
+    public long getInactiveSeconds(Player player) {
+        if (player == null) {
+            return 0L;
+        }
+        Long lastActivity = lastActivityByPlayer.get(player.getUniqueId());
+        if (lastActivity == null) {
+            return 0L;
+        }
+        return Math.max(0L, (System.currentTimeMillis() - lastActivity) / 1000L);
     }
 
     public int getAfkPlayerCount(Iterable<Player> players) {
         int count = 0;
         for (Player player : players) {
-            if (!isNpc(player) && isPlayerAfk(player)) {
+            if (!isNpc(player) && !isVanished(player) && isPlayerAfk(player)) {
                 count++;
             }
         }
         return count;
+    }
+
+    public List<String> getAfkHookNames() {
+        if (afkHooks.isEmpty()) {
+            return Collections.emptyList();
+        }
+
+        List<String> names = new ArrayList<>();
+        for (AfkHook afkHook : afkHooks) {
+            names.add(afkHook.getName());
+        }
+        return names;
+    }
+
+    /**
+     * Generates per-hook diagnostic details for {@code /sleep debug [player]}.
+     */
+    public List<String> getAfkDiagnostics(Player player) {
+        List<String> lines = new ArrayList<>();
+        lines.add("&7NPC: " + (isNpc(player) ? "&eYES" : "&aNO") +
+                " &8| &7Vanished: " + (isVanished(player) ? "&eYES" : "&aNO") +
+                " &8| &7Final AFK: " + (isPlayerAfk(player) ? "&cYES" : "&aNO"));
+
+        if (!plugin.getConfigManager().isAfkDetectionEnabled()) {
+            lines.add("&7AFK Detection: &cDISABLED");
+            return lines;
+        }
+
+        boolean externalAnswered = false;
+        for (AfkHook hook : afkHooks) {
+            try {
+                Optional<Boolean> result = hook.isAfk(player);
+                if (result.isPresent()) {
+                    externalAnswered = true;
+                    lines.add("&7  Hook &b" + hook.getName() + "&7: " + (result.get() ? "&cAFK (true)" : "&aACTIVE (false)"));
+                } else {
+                    lines.add("&7  Hook &b" + hook.getName() + "&7: &8no answer");
+                }
+            } catch (Exception e) {
+                lines.add("&7  Hook &b" + hook.getName() + "&7: &cerror (" + e.getMessage() + ")");
+            }
+        }
+
+        if (plugin.getConfigManager().isInternalAfkDetectionEnabled()) {
+            long inactive = getInactiveSeconds(player);
+            int timeout = plugin.getConfigManager().getInternalAfkTimeoutSeconds();
+            boolean internalAfk = timeout > 0 && inactive >= timeout;
+            String mode = externalAnswered ? "&8(skipped, external hook answered)" : (internalAfk ? "&cAFK" : "&aACTIVE");
+            lines.add("&7  Internal fallback: &e" + inactive + "s&7/&e" + timeout + "s " + mode);
+        }
+
+        return lines;
     }
 
     private boolean isInternallyAfk(Player player) {
@@ -305,32 +497,125 @@ public class HooksManager {
         return timeoutMillis > 0 && now - lastActivity >= timeoutMillis;
     }
 
-    private Optional<Boolean> readAfkFlag(Object target) {
-        for (String methodName : AFK_METHOD_NAMES) {
-            Optional<Boolean> value = invokeBooleanMethod(target, methodName);
-            if (value.isPresent()) {
-                return value;
-            }
+    private Object getEssentialsUser(Player player) {
+        if (essentialsPlugin == null) {
+            return null;
         }
-        return Optional.empty();
+        try {
+            if (essentialsGetUserByPlayer != null) {
+                Object user = essentialsGetUserByPlayer.invoke(essentialsPlugin, player);
+                if (user != null) {
+                    return user;
+                }
+            }
+            if (essentialsGetUserByName != null) {
+                return essentialsGetUserByName.invoke(essentialsPlugin, player.getName());
+            }
+        } catch (ReflectiveOperationException ignored) {
+            // Ignore failed reflection invocation
+        }
+        return null;
     }
 
-    private Optional<Boolean> invokeBooleanMethod(Object target, String methodName) {
+    private Object resolveCmiInstance() {
+        if (cmiGetInstanceMethod != null) {
+            try {
+                Object instance = cmiGetInstanceMethod.invoke(null);
+                if (instance != null) {
+                    return instance;
+                }
+            } catch (ReflectiveOperationException ignored) {
+                // Fall back to plugin instance
+            }
+        }
+        return cmiPlugin;
+    }
+
+    private Object resolveCmiPlayerManager() {
+        Object instance = resolveCmiInstance();
+        if (cmiGetPlayerManagerMethod != null) {
+            try {
+                Object target = cmiGetPlayerManagerMethod.getDeclaringClass().isInstance(instance) ? instance : cmiPlugin;
+                if (target != null) {
+                    return cmiGetPlayerManagerMethod.invoke(target);
+                }
+            } catch (ReflectiveOperationException ignored) {
+                // Fall back to uncached lookup below
+            }
+        }
+        return invokeNoArgMethod(instance, "getPlayerManager");
+    }
+
+    private Object getCmiUser(Player player) {
+        if (cmiPlugin == null) {
+            return null;
+        }
+        Object playerManager = resolveCmiPlayerManager();
+        if (playerManager == null) {
+            return null;
+        }
+        // Populate user getter handles lazily if CMI hadn't initialized playerManager yet at hook time
+        if (cmiGetUserByUuid == null && cmiGetUserByPlayer == null && cmiGetUserByName == null) {
+            cmiGetUserByUuid = findMethod(playerManager.getClass(), "getUser", UUID.class);
+            cmiGetUserByPlayer = findMethod(playerManager.getClass(), "getUser", Player.class);
+            cmiGetUserByName = findMethod(playerManager.getClass(), "getUser", String.class);
+        }
+        try {
+            if (cmiGetUserByUuid != null) {
+                Object user = cmiGetUserByUuid.invoke(playerManager, player.getUniqueId());
+                if (user != null) {
+                    return user;
+                }
+            }
+            if (cmiGetUserByPlayer != null) {
+                Object user = cmiGetUserByPlayer.invoke(playerManager, player);
+                if (user != null) {
+                    return user;
+                }
+            }
+            if (cmiGetUserByName != null) {
+                return cmiGetUserByName.invoke(playerManager, player.getName());
+            }
+        } catch (ReflectiveOperationException ignored) {
+            // Ignore failed reflection invocation
+        }
+        return null;
+    }
+
+    private Optional<Boolean> invokeCachedBoolean(Object target, Map<Class<?>, Optional<Method>> cache, String[] candidateNames) {
         if (target == null) {
             return Optional.empty();
         }
-
-        try {
-            Method method = target.getClass().getMethod(methodName);
-            Object result = method.invoke(target);
-            if (result instanceof Boolean) {
-                return Optional.of((Boolean) result);
+        Optional<Method> method = cache.computeIfAbsent(target.getClass(), clazz -> {
+            for (String name : candidateNames) {
+                Method m = findMethod(clazz, name);
+                if (m != null && (m.getReturnType() == boolean.class || m.getReturnType() == Boolean.class)) {
+                    return Optional.of(m);
+                }
             }
-        } catch (ReflectiveOperationException ignored) {
-            // Try the next known method name.
+            return Optional.empty();
+        });
+        if (method.isEmpty()) {
+            return Optional.empty();
         }
+        try {
+            Object result = method.get().invoke(target);
+            return result instanceof Boolean b ? Optional.of(b) : Optional.empty();
+        } catch (ReflectiveOperationException ignored) {
+            return Optional.empty();
+        }
+    }
 
-        return Optional.empty();
+    private Optional<Boolean> readAfkFlag(Object target) {
+        return invokeCachedBoolean(target, afkMethodCache, AFK_METHOD_NAMES);
+    }
+
+    private Method findMethod(Class<?> clazz, String name, Class<?>... parameterTypes) {
+        try {
+            return clazz.getMethod(name, parameterTypes);
+        } catch (NoSuchMethodException ignored) {
+            return null;
+        }
     }
 
     private Optional<Boolean> invokeAfkMethod(Object target, String methodName, Player player) {
@@ -342,8 +627,8 @@ public class HooksManager {
             result = invokeMethod(target, methodName, String.class, player.getName());
         }
 
-        if (result instanceof Boolean) {
-            return Optional.of((Boolean) result);
+        if (result instanceof Boolean b) {
+            return Optional.of(b);
         }
 
         return readAfkFlag(result);
@@ -354,8 +639,11 @@ public class HooksManager {
             return null;
         }
 
+        Method method = findMethod(target.getClass(), methodName, parameterType);
+        if (method == null) {
+            return null;
+        }
         try {
-            Method method = target.getClass().getMethod(methodName, parameterType);
             return method.invoke(target, argument);
         } catch (ReflectiveOperationException ignored) {
             return null;
@@ -367,8 +655,11 @@ public class HooksManager {
             return null;
         }
 
+        Method method = findMethod(target.getClass(), methodName);
+        if (method == null) {
+            return null;
+        }
         try {
-            Method method = target.getClass().getMethod(methodName);
             return method.invoke(target);
         } catch (ReflectiveOperationException ignored) {
             return null;
@@ -411,32 +702,22 @@ public class HooksManager {
                 .toLowerCase(Locale.ROOT);
     }
 
-    private List<String> getAfkHookNames() {
-        if (afkHooks.isEmpty()) {
-            return Collections.emptyList();
-        }
-
-        List<String> names = new ArrayList<>();
-        for (AfkHook afkHook : afkHooks) {
-            names.add(afkHook.getName());
-        }
-        return names;
-    }
-
-    // Getters
     public boolean isPlaceholderAPIHooked() {
         return placeholderAPIHooked;
     }
 
-    /**
-     * Cleanup method for plugin shutdown
-     */
+    public boolean isCitizensHooked() {
+        return citizensHooked;
+    }
+
     public void cleanup() {
         unregisterPlaceholderExpansion();
         citizensHooked = false;
         citizensGetNpcRegistryMethod = null;
         citizensIsNpcMethod = null;
+        placeholderApiSetMethod = null;
         afkHooks.clear();
+        clearPluginHandles();
         lastActivityByPlayer.clear();
     }
 
@@ -458,12 +739,6 @@ public class HooksManager {
     }
 
     private class EssentialsAfkHook implements AfkHook {
-        private final Plugin essentialsPlugin;
-
-        private EssentialsAfkHook(Plugin essentialsPlugin) {
-            this.essentialsPlugin = essentialsPlugin;
-        }
-
         @Override
         public String getName() {
             return "Essentials";
@@ -471,21 +746,11 @@ public class HooksManager {
 
         @Override
         public Optional<Boolean> isAfk(Player player) {
-            Object user = invokeMethod(essentialsPlugin, "getUser", Player.class, player);
-            if (user == null) {
-                user = invokeMethod(essentialsPlugin, "getUser", String.class, player.getName());
-            }
-            return readAfkFlag(user);
+            return readAfkFlag(getEssentialsUser(player));
         }
     }
 
     private class CmiAfkHook implements AfkHook {
-        private final Plugin cmiPlugin;
-
-        private CmiAfkHook(Plugin cmiPlugin) {
-            this.cmiPlugin = cmiPlugin;
-        }
-
         @Override
         public String getName() {
             return "CMI";
@@ -493,37 +758,13 @@ public class HooksManager {
 
         @Override
         public Optional<Boolean> isAfk(Player player) {
-            Object cmiInstance = getCmiInstance();
-            Object playerManager = invokeNoArgMethod(cmiInstance, "getPlayerManager");
-            if (playerManager == null) {
-                playerManager = invokeNoArgMethod(cmiPlugin, "getPlayerManager");
-            }
-
-            Object user = invokeMethod(playerManager, "getUser", UUID.class, player.getUniqueId());
-            if (user == null) {
-                user = invokeMethod(playerManager, "getUser", Player.class, player);
-            }
-            if (user == null) {
-                user = invokeMethod(playerManager, "getUser", String.class, player.getName());
-            }
-
+            Object user = getCmiUser(player);
             Optional<Boolean> status = readAfkFlag(user);
             if (plugin.getConfigManager().isDebugMode()) {
                 plugin.getLogger().info("CMI AFK check for " + player.getName() +
                         ": userFound=" + (user != null) + ", status=" + status.orElse(null));
             }
             return status;
-        }
-
-        private Object getCmiInstance() {
-            try {
-                Class<?> cmiClass = Class.forName("com.Zrips.CMI.CMI");
-                Method getInstance = cmiClass.getMethod("getInstance");
-                Object instance = getInstance.invoke(null);
-                return instance != null ? instance : cmiPlugin;
-            } catch (ReflectiveOperationException ignored) {
-                return cmiPlugin;
-            }
         }
     }
 
@@ -535,7 +776,7 @@ public class HooksManager {
 
         @Override
         public Optional<Boolean> isAfk(Player player) {
-            if (!placeholderAPIHooked || resolvingPlaceholderAfk.get()) {
+            if (!placeholderAPIHooked || placeholderApiSetMethod == null || resolvingPlaceholderAfk.get()) {
                 return Optional.empty();
             }
 
@@ -551,7 +792,7 @@ public class HooksManager {
                         continue;
                     }
 
-                    String result = setPlaceholderApiPlaceholders(player, placeholder);
+                    String result = applyPlaceholders(player, placeholder);
                     if (result == null || placeholder.equals(result)) {
                         continue;
                     }
@@ -574,19 +815,6 @@ public class HooksManager {
 
         private boolean isVote2SleepPlaceholder(String placeholder) {
             return placeholder.toLowerCase(Locale.ROOT).contains("%vote2sleep_");
-        }
-
-        private String setPlaceholderApiPlaceholders(Player player, String placeholder) {
-            try {
-                Class<?> placeholderAPIClass = Class.forName("me.clip.placeholderapi.PlaceholderAPI");
-                Method setPlaceholders = placeholderAPIClass.getMethod("setPlaceholders", Player.class, String.class);
-                return (String) setPlaceholders.invoke(null, player, placeholder);
-            } catch (ReflectiveOperationException e) {
-                if (plugin.getConfigManager().isDebugMode()) {
-                    plugin.getLogger().warning("PlaceholderAPI AFK hook failed for " + player.getName() + ": " + e.getMessage());
-                }
-                return null;
-            }
         }
     }
 
@@ -691,11 +919,11 @@ public class HooksManager {
 
         private Optional<Boolean> parseMetadataValue(MetadataValue metadataValue) {
             Object rawValue = metadataValue.value();
-            if (rawValue instanceof Boolean) {
-                return Optional.of((Boolean) rawValue);
+            if (rawValue instanceof Boolean b) {
+                return Optional.of(b);
             }
-            if (rawValue instanceof Number) {
-                return Optional.of(((Number) rawValue).intValue() != 0);
+            if (rawValue instanceof Number n) {
+                return Optional.of(n.intValue() != 0);
             }
 
             String textValue = String.valueOf(rawValue);

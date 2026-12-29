@@ -90,6 +90,7 @@ public class ConfigurationManager {
         if (!config.contains("display.sounds.vote-sound")) config.set("display.sounds.vote-sound", "minecraft:block.note_block.chime");
         if (!config.contains("display.sounds.skip-sound")) config.set("display.sounds.skip-sound", "minecraft:entity.experience_orb.pickup");
         if (!config.contains("display.actionbar.enabled")) config.set("display.actionbar.enabled", true);
+        if (!config.contains("display.clickable-vote-message")) config.set("display.clickable-vote-message", true);
 
         // Effects settings
         if (!config.contains("effects.lightning-on-skip")) config.set("effects.lightning-on-skip", false);
@@ -118,6 +119,7 @@ public class ConfigurationManager {
         if (!config.contains("advanced.debug-mode")) config.set("advanced.debug-mode", false);
         if (!config.contains("advanced.metrics")) config.set("advanced.metrics", true);
         if (!config.contains("advanced.ignore-npcs")) config.set("advanced.ignore-npcs", true);
+        if (!config.contains("advanced.ignore-vanished")) config.set("advanced.ignore-vanished", true);
         if (!config.contains("afk-detection.enabled")) config.set("afk-detection.enabled", true);
         if (!config.contains("afk-detection.prevent-afk-voting")) config.set("afk-detection.prevent-afk-voting", true);
         if (!config.contains("afk-detection.hooks.enabled")) config.set("afk-detection.hooks.enabled", true);
@@ -204,6 +206,7 @@ public class ConfigurationManager {
     public String getVoteSound() { return config.getString("display.sounds.vote-sound"); }
     public String getSkipSound() { return config.getString("display.sounds.skip-sound"); }
     public boolean isActionBarEnabled() { return config.getBoolean("display.actionbar.enabled"); }
+    public boolean isClickableVoteMessageEnabled() { return config.getBoolean("display.clickable-vote-message", true); }
 
     // Effects settings
     public boolean isLightningOnSkipEnabled() { return config.getBoolean("effects.lightning-on-skip"); }
@@ -235,6 +238,7 @@ public class ConfigurationManager {
     public boolean isDebugMode() { return config.getBoolean("advanced.debug-mode"); }
     public boolean isMetricsEnabled() { return config.getBoolean("advanced.metrics"); }
     public boolean shouldIgnoreNpcs() { return config.getBoolean("advanced.ignore-npcs", true); }
+    public boolean shouldIgnoreVanished() { return config.getBoolean("advanced.ignore-vanished", true); }
     public boolean isAfkDetectionEnabled() { return config.getBoolean("afk-detection.enabled"); }
     public boolean shouldPreventAfkVoting() { return config.getBoolean("afk-detection.prevent-afk-voting"); }
     public boolean areAfkHooksEnabled() { return config.getBoolean("afk-detection.hooks.enabled"); }

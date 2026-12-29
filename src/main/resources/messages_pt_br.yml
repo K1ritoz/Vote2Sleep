@@ -22,7 +22,9 @@ bed-interaction-disabled: "&cInteração com cama desabilitada! Use /sleep para 
 
 # Mensagens de votação
 vote-removed: "&aSeu voto para dormir foi removido!"
+not-voted: "&cVocê ainda não votou para dormir!"
 vote-cast: "&a{current}&7/&a{required} &7jogadores votaram para dormir! &8(&c{remaining} &7restantes)"
+vote-cast-hover: "&aClique para votar para dormir (&e/sleep&a)"
 vote-timeout: "&cA votação para dormir expirou! Todos os votos foram limpos."
 
 # Mensagens de pular
@@ -81,6 +83,7 @@ dawn-animation-active: "&eA votação já foi concluída! Aguarde a animação d
 help:
   header: "&b&l=== Ajuda do Vote2Sleep ==="
   vote: "&e/sleep &7- Votar para pular noite ou tempestade"
+  unvote: "&e/sleep unvote &7- Remover seu voto de sono"
   status: "&e/sleep status &7- Verificar status atual da votação"
   enable: "&e/sleep enable &7- Ativar plugin no mundo atual"
   disable: "&e/sleep disable &7- Desativar plugin no mundo atual"
@@ -88,6 +91,7 @@ help:
   stats: "&e/sleep stats &7- Ver estatísticas do plugin"
   cancel: "&e/sleep cancel &7- Cancelar votos atuais"
   force: "&e/sleep force &7- Forçar pular noite/tempestade"
+  debug: "&e/sleep debug [jogador] &7- Ver diagnóstico de AFK/NPC/vanish e votação"
   help: "&e/sleep help &7- Mostrar esta mensagem de ajuda"
 
 # ===================================

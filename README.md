@@ -48,7 +48,10 @@ This branch targets Minecraft `26.1+`. Older Minecraft `1.21.x` builds should be
 - Per-world enablement and per-world vote percentage
 - BossBar, action bar, titles, sounds, and particle effects
 - Optional smooth tick-by-tick dawn animation with configurable easing (uses `setFullTime`, never alters crop growth or day count)
-- AFK players and NPCs (Citizens, FancyNpcs, ZNPCsPlus, `NPC` metadata) excluded from vote requirements
+- AFK players, vanished staff, and NPCs (Citizens, FancyNpcs, ZNPCsPlus, `NPC` metadata) excluded from vote requirements
+- Cached reflection hooks and `/sleep debug [player]` diagnostics
+- Clickable vote messages (Paper/Purpur/Folia) and `/sleep unvote`
+- Console-friendly admin commands with optional `[world]` parameter
 - Anti-spam vote cooldown and safe countdown handling
 - MiniMessage + legacy `&` / `&#RRGGBB` formatting (with Spigot fallback)
 - PlaceholderAPI expansion
@@ -81,14 +84,16 @@ Aliases:
 | --- | --- | --- |
 | `/sleep` | `vote2sleep.use` | Vote to skip night or storm |
 | `/sleep vote` | `vote2sleep.use` | Vote to skip night or storm |
-| `/sleep status` | `vote2sleep.use` | Show the current vote status |
+| `/sleep unvote` | `vote2sleep.use` | Remove your sleep vote |
+| `/sleep status [world]` | `vote2sleep.use` | Show the current vote status |
 | `/sleep help` | `vote2sleep.use` | Show command help |
-| `/sleep enable` | `vote2sleep.enable` | Enable Vote2Sleep in the current world |
-| `/sleep disable` | `vote2sleep.disable` | Disable Vote2Sleep in the current world |
+| `/sleep enable [world]` | `vote2sleep.enable` | Enable Vote2Sleep in a world (works from console) |
+| `/sleep disable [world]` | `vote2sleep.disable` | Disable Vote2Sleep in a world (works from console) |
 | `/sleep reload` | `vote2sleep.reload` | Reload configuration and messages |
 | `/sleep stats` | `vote2sleep.stats` | Show plugin statistics |
-| `/sleep cancel` | `vote2sleep.cancel` | Cancel current votes in the world |
-| `/sleep force` | `vote2sleep.force` | Force skip night or storm |
+| `/sleep debug [player]` | `vote2sleep.admin` | Show AFK/NPC/vanish hooks and vote diagnostics |
+| `/sleep cancel [world]` | `vote2sleep.cancel` | Cancel current votes in a world (works from console) |
+| `/sleep force [world]` | `vote2sleep.force` | Force skip night or storm (works from console) |
 | `/sleep config` | `vote2sleep.config` | View or modify supported settings in-game |
 | `/sleep language` | `vote2sleep.admin` | Change the active messages language until restart/reload |
 
@@ -273,7 +278,8 @@ Vote2Sleep registers the `vote2sleep` PlaceholderAPI expansion when PlaceholderA
 | `%vote2sleep_afk_players%` | AFK player count |
 | `%vote2sleep_is_afk%` | Whether the player is AFK |
 | `%vote2sleep_is_afk_yes_no%` | Player AFK status as Yes/No |
-| `%vote2sleep_total_players%` | Total players in the world |
+| `%vote2sleep_total_players%` | Visible non-NPC players in the world |
+| `%vote2sleep_vanished_players%` | Vanished non-NPC player count in the world |
 | `%vote2sleep_time_formatted%` | Formatted world time |
 | `%vote2sleep_world_time%` | Raw world time |
 | `%vote2sleep_world_time_12h%` | World time in 12h format |
@@ -317,6 +323,7 @@ api.forceSkip(world, player);
 Available event classes:
 
 - `PreSleepVoteEvent`
+- `SleepVoteEvent`
 - `SleepVoteRemovedEvent`
 - `PreNightSkipEvent`
 - `NightSkipEvent`
