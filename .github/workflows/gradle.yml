@@ -2,9 +2,9 @@ name: Java CI with Gradle
 
 on:
   push:
-    branches: [ "main" ]
+    branches: [ "main", "support/1.21.x" ]
   pull_request:
-    branches: [ "main" ]
+    branches: [ "main", "support/1.21.x" ]
 
 jobs:
   build:

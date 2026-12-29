@@ -4,9 +4,11 @@ import com.github.k1ritoz.vote2Sleep.Vote2Sleep;
 import com.github.k1ritoz.vote2Sleep.api.events.*;
 import com.github.k1ritoz.vote2Sleep.data.SleepVote;
 import com.github.k1ritoz.vote2Sleep.data.WorldData;
-import com.github.k1ritoz.vote2Sleep.platform.FoliaAdapter;
-import com.github.k1ritoz.vote2Sleep.platform.PurpurAdapter;
+import com.github.k1ritoz.vote2Sleep.utils.DawnAnimationMath;
+import com.github.k1ritoz.vote2Sleep.utils.WorldIdentity;
 import org.bukkit.*;
+import org.bukkit.attribute.Attribute;
+import org.bukkit.attribute.AttributeInstance;
 import org.bukkit.boss.BarColor;
 import org.bukkit.boss.BarStyle;
 import org.bukkit.boss.BossBar;
@@ -26,6 +28,7 @@ public class SleepVoteManager {
     private final Map<UUID, BukkitTask> skipTasks;
     private final Map<UUID, BukkitTask> voteTimeoutTasks;
     private final Map<UUID, BukkitTask> nightCheckTasks;
+    private final Map<UUID, Long> lastVoteTimes;
 
     public SleepVoteManager(Vote2Sleep plugin) {
         this.plugin = plugin;
@@ -34,6 +37,7 @@ public class SleepVoteManager {
         this.skipTasks = new ConcurrentHashMap<>();
         this.voteTimeoutTasks = new ConcurrentHashMap<>();
         this.nightCheckTasks = new ConcurrentHashMap<>();
+        this.lastVoteTimes = new ConcurrentHashMap<>();
     }
 
     /**
@@ -76,15 +80,15 @@ public class SleepVoteManager {
             return;
         }
 
-        // Check if player is AFK
-        if (isAfkVotingBlocked(player)) {
-            plugin.getMessageManager().sendMessage(player, "player-afk");
+        // Check if player is exempt by rule (NPC, gamemode, permission) BEFORE AFK check
+        if (isExemptByRule(player)) {
+            plugin.getMessageManager().sendMessage(player, "player-exempt");
             return;
         }
 
-        // Check if player is exempt
-        if (isPlayerExempt(player)) {
-            plugin.getMessageManager().sendMessage(player, "player-exempt");
+        // Check if player is AFK
+        if (isAfkVotingBlocked(player)) {
+            plugin.getMessageManager().sendMessage(player, "player-afk");
             return;
         }
 
@@ -100,6 +104,20 @@ public class SleepVoteManager {
         if (worldData.hasPlayerVoted(player.getUniqueId())) {
             plugin.getMessageManager().sendMessage(player, "already-voted");
             return;
+        }
+
+        // Enforce vote cooldown to prevent spam (does not block removing a vote)
+        int cooldownSeconds = plugin.getConfigManager().getVoteCooldownSeconds();
+        if (cooldownSeconds > 0) {
+            long cooldownMs = cooldownSeconds * 1000L;
+            long now = System.currentTimeMillis();
+            Long lastVote = lastVoteTimes.get(player.getUniqueId());
+            if (lastVote != null && now - lastVote < cooldownMs) {
+                long remainingSeconds = (long) Math.ceil((cooldownMs - (now - lastVote)) / 1000.0);
+                plugin.getMessageManager().sendMessage(player, "vote-cooldown",
+                        Map.of("seconds", String.valueOf(remainingSeconds)));
+                return;
+            }
         }
 
         // Create sleep vote
@@ -118,16 +136,22 @@ public class SleepVoteManager {
             return;
         }
 
-        // Add vote
+        // Add vote and record cooldown timestamp
         worldData.addVote(vote);
+        lastVoteTimes.put(player.getUniqueId(), System.currentTimeMillis());
 
         // Update displays
         updateBossBar(world);
         sendVoteMessage(world);
         playVoteEffects(world, player);
 
-        // Check if vote requirements are met
-        if (areRequirementsMet(world)) {
+        // Check if vote requirements are met (do NOT reset an already-running skip countdown)
+        if (skipTasks.containsKey(world.getUID())) {
+            if (plugin.getConfigManager().isDebugMode()) {
+                plugin.getLogger().info("Skip countdown already running in world " + WorldIdentity.key(world) +
+                        ", additional vote from " + player.getName() + " will not reset it");
+            }
+        } else if (areRequirementsMet(world)) {
             scheduleNightSkip(world);
         } else {
             scheduleVoteTimeout(world);
@@ -219,9 +243,13 @@ public class SleepVoteManager {
                 // Night/storm has ended naturally, clear all votes and boss bar
                 clearVotes(w);
                 if (plugin.getConfigManager().isDebugMode()) {
-                    plugin.getLogger().info("Natural night/storm end detected in world " + w.getName() + ", clearing votes");
+                    plugin.getLogger().info("Natural night/storm end detected in world " + WorldIdentity.key(w) + ", clearing votes");
                 }
+                return;
             }
+
+            // Re-evaluate vote threshold in case AFK state or exemptions changed
+            reevaluateVotes(w);
         }, 20L, 20L); // Check every second
 
         nightCheckTasks.put(world.getUID(), task);
@@ -316,36 +344,34 @@ public class SleepVoteManager {
 
         if (shouldAnimate) {
             if (plugin.getConfigManager().isDebugMode()) {
-                plugin.getLogger().info("Starting dawn animation for night skip in world: " + world.getName());
+                plugin.getLogger().info("Starting dawn animation for night skip in world: " + WorldIdentity.key(world));
             }
 
-            // Start dawn animation
-            plugin.getDawnAnimationManager().startDawnAnimation(world);
+            // Clear vote state and boss bar before starting the dawn animation
+            clearVotes(world);
 
-            // Delay the actual skip actions to let animation handle time progression
-            plugin.getPlatformAdapter().runTaskLater(() -> {
-                performSkipActions(world, votes, false); // false = don't set time, animation handles it
+            // Start smooth tick-by-tick dawn animation; run skip actions & event on completion
+            plugin.getDawnAnimationManager().startDawnAnimation(world, () -> {
+                performSkipActions(world, votes, false);
 
-                // Fire post-skip event after animation delay
                 NightSkipEvent skipEvent = new NightSkipEvent(world, votes);
                 Bukkit.getPluginManager().callEvent(skipEvent);
-            }, plugin.getConfigManager().getDawnAnimationDuration() * 20L);
-
+            });
         } else {
             if (plugin.getConfigManager().isDebugMode()) {
-                plugin.getLogger().info("Performing immediate skip actions (no animation) for world: " + world.getName());
+                plugin.getLogger().info("Performing immediate skip actions (no animation) for world: " + WorldIdentity.key(world));
             }
 
+            // Clear votes and update displays
+            clearVotes(world);
+
             // Immediately perform skip actions if animation is disabled or it's storm skip
-            performSkipActions(world, votes, true); // true = set time normally
+            performSkipActions(world, votes, true);
 
             // Fire post-skip event immediately
             NightSkipEvent skipEvent = new NightSkipEvent(world, votes);
             Bukkit.getPluginManager().callEvent(skipEvent);
         }
-
-        // Clear votes and update displays
-        clearVotes(world);
 
         // Save statistics if enabled
         if (plugin.getConfigManager().isDatabaseEnabled()) {
@@ -357,91 +383,55 @@ public class SleepVoteManager {
      * Performs the actual skip actions (world operations, player effects, messages)
      */
     private void performSkipActions(World world, List<SleepVote> votes, boolean shouldSetTime) {
-        boolean wasNight = isNight(world);
-        // WORLD OPERATIONS - For Folia, setTime() and weather must use GLOBAL scheduler
+        boolean wasNight = shouldSetTime && isNight(world);
+        long targetTimeOfDay = plugin.getConfigManager().getDawnTargetTime();
+
+        // WORLD OPERATIONS - For Folia, setFullTime() and weather must use GLOBAL scheduler
         plugin.getPlatformAdapter().runTaskLaterForWorld(world, (w) -> {
             try {
-                // Only set time if not handled by animation
-                if (shouldSetTime) {
-                    // Use Purpur optimizations if available
-                    if (plugin.getPlatformAdapter() instanceof PurpurAdapter) {
-                        PurpurAdapter purpurAdapter = (PurpurAdapter) plugin.getPlatformAdapter();
-
-                        // Skip time with Purpur optimization
-                        if (isNight(w) && plugin.getConfigManager().isNightSkipAllowed()) {
-                            purpurAdapter.setWorldTimeOptimized(w, 1000);
-                        }
-
-                        // Clear weather with Purpur optimization
-                        if (plugin.getConfigManager().shouldClearWeather()) {
-                            purpurAdapter.clearWeatherOptimized(w);
-                        }
-                    } else {
-                        // Standard operations - in Folia these operations run on global thread
-                        if (isNight(w) && plugin.getConfigManager().isNightSkipAllowed()) {
-                            w.setTime(1000);
-                        }
-
-                        if (plugin.getConfigManager().shouldClearWeather()) {
-                            w.setStorm(false);
-                            w.setThundering(false);
-                        }
-                    }
-                } else {
-                    // Animation handled time, but we still need to clear weather if needed
-                    if (plugin.getConfigManager().shouldClearWeather()) {
-                        if (plugin.getPlatformAdapter() instanceof PurpurAdapter) {
-                            ((PurpurAdapter) plugin.getPlatformAdapter()).clearWeatherOptimized(w);
-                        } else {
-                            w.setStorm(false);
-                            w.setThundering(false);
-                        }
-                    }
+                if (shouldSetTime && isNight(w) && plugin.getConfigManager().isNightSkipAllowed()) {
+                    long nextMorning = DawnAnimationMath.computeNextMorningFullTime(w.getFullTime(), targetTimeOfDay);
+                    w.setFullTime(nextMorning);
                 }
 
+                if (plugin.getConfigManager().shouldClearWeather()) {
+                    w.setStorm(false);
+                    w.setThundering(false);
+                }
             } catch (Exception e) {
                 plugin.getLogger().log(Level.WARNING, "Error performing world skip actions", e);
             }
         }, 1L);
 
-        // PLAYER OPERATIONS - each player needs its own task for Folia
+        // PLAYER OPERATIONS - each player needs its own entity task for Folia
         for (SleepVote vote : votes) {
             Player player = Bukkit.getPlayer(vote.getPlayerUUID());
             if (player != null && player.isOnline()) {
                 plugin.getPlatformAdapter().runTaskLaterForPlayer(player, (p) -> {
                     try {
-                        // Reset phantom statistics
                         if (plugin.getConfigManager().shouldResetStatistics()) {
                             try {
                                 p.setStatistic(Statistic.TIME_SINCE_REST, 0);
                             } catch (Exception e) {
-                                // Silent fail for older versions
+                                // Silent fail for unsupported environments
                             }
                         }
 
-                        // Heal and feed players
                         if (plugin.getConfigManager().shouldHealPlayers()) {
-                            p.setHealth(p.getMaxHealth());
+                            p.setHealth(getMaxHealth(p));
                         }
                         if (plugin.getConfigManager().shouldFeedPlayers()) {
                             p.setFoodLevel(20);
                             p.setSaturation(20.0f);
                         }
-
-                        // Use Purpur optimization if available
-                        if (plugin.getPlatformAdapter() instanceof PurpurAdapter) {
-                            ((PurpurAdapter) plugin.getPlatformAdapter()).optimizePlayerOperation(p, () -> {
-                                // Additional Purpur optimizations here if needed
-                            });
-                        }
                     } catch (Exception e) {
                         plugin.getLogger().log(Level.WARNING, "Error performing player actions for " + p.getName(), e);
                     }
-                }, 2L); // Delay slightly to ensure world operations complete first
+                }, 2L);
             }
         }
 
-        // MESSAGES - use global scheduler (only if animation is disabled or it's storm skip)
+        // MESSAGES & EFFECTS (only if animation is disabled or it's storm skip)
         if (shouldSetTime) {
             plugin.getPlatformAdapter().runTaskLater(() -> {
                 try {
@@ -454,38 +444,33 @@ public class SleepVoteManager {
                     plugin.getLogger().log(Level.WARNING, "Error sending skip messages", e);
                 }
             }, 3L);
-        }
 
-        // EFFECTS - for effects that need specific coordinates, use region (only if animation is disabled)
-        if (shouldSetTime) {
-            if (plugin.getPlatformAdapter() instanceof FoliaAdapter) {
-                FoliaAdapter foliaAdapter = (FoliaAdapter) plugin.getPlatformAdapter();
-                foliaAdapter.runRegionSpecificEffects(world, (w) -> {
-                    try {
-                        plugin.getEffectsManager().playSkipEffects(w, votes, wasNight);
-                    } catch (Exception e) {
-                        plugin.getLogger().log(Level.WARNING, "Error playing skip effects", e);
-                    }
-                }, 4L);
-            } else {
-                // For other platforms, use normal scheduler
-                plugin.getPlatformAdapter().runTaskLater(() -> {
-                    try {
-                        plugin.getEffectsManager().playSkipEffects(world, votes, wasNight);
-                    } catch (Exception e) {
-                        plugin.getLogger().log(Level.WARNING, "Error playing skip effects", e);
-                    }
-                }, 4L);
-            }
+            plugin.getPlatformAdapter().runTaskLater(() -> {
+                try {
+                    plugin.getEffectsManager().playSkipEffects(world, votes, wasNight);
+                } catch (Exception e) {
+                    plugin.getLogger().log(Level.WARNING, "Error playing skip effects", e);
+                }
+            }, 4L);
         }
     }
 
     // Utility methods
     private WorldData getOrCreateWorldData(World world) {
-        return worldDataMap.computeIfAbsent(world.getUID(), k -> new WorldData(world));
+        return worldDataMap.computeIfAbsent(world.getUID(), ignored -> new WorldData(world));
     }
 
-    public boolean isPlayerExempt(Player player) {
+    public List<Player> getRealPlayers(World world) {
+        return world.getPlayers().stream()
+                .filter(p -> plugin.getHooksManager() == null || !plugin.getHooksManager().isNpc(p))
+                .toList();
+    }
+
+    public boolean isExemptByRule(Player player) {
+        if (plugin.getHooksManager() != null && plugin.getHooksManager().isNpc(player)) {
+            return true;
+        }
+
         // Check game mode exemptions
         String gameMode = player.getGameMode().name();
         if (plugin.getConfigManager().getExemptGameModes().contains(gameMode)) {
@@ -499,7 +484,11 @@ public class SleepVoteManager {
             }
         }
 
-        return isAfkExcluded(player);
+        return false;
+    }
+
+    public boolean isPlayerExempt(Player player) {
+        return isExemptByRule(player) || isAfkExcluded(player);
     }
 
     public boolean isPlayerAfk(Player player) {
@@ -514,7 +503,7 @@ public class SleepVoteManager {
         return plugin.getConfigManager().shouldPreventAfkVoting() && isAfkExcluded(player);
     }
 
-    private boolean canSleep(World world) {
+    public boolean canSleep(World world) {
         boolean isNight = isNight(world);
         boolean isStormy = world.hasStorm() || world.isThundering();
 
@@ -537,8 +526,41 @@ public class SleepVoteManager {
         return requiredVotes > 0 && currentVotes >= requiredVotes;
     }
 
+    public void reevaluateVotes(World world) {
+        if (world == null) {
+            return;
+        }
+
+        if (plugin.getDawnAnimationManager() != null && plugin.getDawnAnimationManager().isAnimating(world)) {
+            return;
+        }
+
+        WorldData worldData = worldDataMap.get(world.getUID());
+        if (worldData == null || worldData.isEmpty()) {
+            updateBossBar(world);
+            return;
+        }
+
+        int currentVotes = getCurrentVotes(world);
+        if (currentVotes == 0) {
+            clearVotes(world);
+            return;
+        }
+
+        updateBossBar(world);
+
+        if (areRequirementsMet(world)) {
+            if (!skipTasks.containsKey(world.getUID())) {
+                scheduleNightSkip(world);
+            }
+        } else if (skipTasks.containsKey(world.getUID())) {
+            cancelSkipTask(world);
+            scheduleVoteMaintenance(world);
+        }
+    }
+
     public int getEligiblePlayerCount(World world) {
-        return (int) world.getPlayers().stream()
+        return (int) getRealPlayers(world).stream()
                 .filter(p -> !isPlayerExempt(p))
                 .count();
     }
@@ -579,7 +601,7 @@ public class SleepVoteManager {
                 if (currentColor != configColor || currentStyle != configStyle) {
                     needsRecreation = true;
                     if (plugin.getConfigManager().isDebugMode()) {
-                        plugin.getLogger().info("BossBar settings changed after reload, recreating for world " + world.getName());
+                        plugin.getLogger().info("BossBar settings changed after reload, recreating for world " + WorldIdentity.key(world));
                     }
                 }
 
@@ -597,7 +619,7 @@ public class SleepVoteManager {
             } catch (Exception e) {
                 // Corrupted BossBar instance
                 if (plugin.getConfigManager().isDebugMode()) {
-                    plugin.getLogger().warning("BossBar corrupted for world " + world.getName() + ", recreating: " + e.getMessage());
+                    plugin.getLogger().warning("BossBar corrupted for world " + WorldIdentity.key(world) + ", recreating: " + e.getMessage());
                 }
                 needsRecreation = true;
             }
@@ -635,10 +657,10 @@ public class SleepVoteManager {
                 worldBossBars.put(world.getUID(), bossBar);
 
                 if (plugin.getConfigManager().isDebugMode()) {
-                    plugin.getLogger().info("Created new BossBar for world " + world.getName());
+                    plugin.getLogger().info("Created new BossBar for world " + WorldIdentity.key(world));
                 }
             } catch (Exception e) {
-                plugin.getLogger().severe("Failed to create BossBar for world " + world.getName() + ": " + e.getMessage());
+                plugin.getLogger().severe("Failed to create BossBar for world " + WorldIdentity.key(world) + ": " + e.getMessage());
                 return;
             }
         }
@@ -676,9 +698,9 @@ public class SleepVoteManager {
                 bossBar.setProgress(Math.min((double) currentVotes / requiredVotes, 1.0));
                 bossBar.setVisible(true);
 
-                // Synchronize players in BossBar with world players
+                // Synchronize players in BossBar with real (non-NPC) world players
                 Set<Player> bossBarPlayers = new HashSet<>(bossBar.getPlayers());
-                Set<Player> worldPlayers = new HashSet<>(world.getPlayers());
+                Set<Player> worldPlayers = new HashSet<>(getRealPlayers(world));
 
                 // Add missing players
                 for (Player player : worldPlayers) {
@@ -713,7 +735,7 @@ public class SleepVoteManager {
                 }
 
             } catch (Exception e) {
-                plugin.getLogger().warning("Error updating BossBar for world " + world.getName() + ": " + e.getMessage());
+                plugin.getLogger().warning("Error updating BossBar for world " + WorldIdentity.key(world) + ": " + e.getMessage());
 
                 // On repeated errors, remove corrupted BossBar
                 worldBossBars.remove(world.getUID());
@@ -785,7 +807,7 @@ public class SleepVoteManager {
                 return;
             }
 
-            for (Player player : world.getPlayers()) {
+            for (Player player : getRealPlayers(world)) {
                 plugin.getMessageManager().sendActionBar(player, "vote-cast-actionbar",
                         Map.of("player", voter.getName(),
                                 "current", String.valueOf(currentVotes),
@@ -884,7 +906,10 @@ public class SleepVoteManager {
             return;
         }
 
-        // Create a fake vote list with just the initiator
+        // Clear any existing votes before forcing skip
+        clearVotes(world);
+
+        // Create a vote list with just the initiator
         List<SleepVote> fakeVotes = List.of(new SleepVote(
                 initiator.getUniqueId(),
                 initiator.getName(),
@@ -895,6 +920,15 @@ public class SleepVoteManager {
         // Perform skip actions
         performSkipActions(world, fakeVotes, true);
 
+        // Fire post-skip event
+        NightSkipEvent skipEvent = new NightSkipEvent(world, fakeVotes);
+        Bukkit.getPluginManager().callEvent(skipEvent);
+
+        // Save statistics if enabled
+        if (plugin.getConfigManager().isDatabaseEnabled()) {
+            plugin.getDatabaseManager().saveSkipEvent(world, fakeVotes);
+        }
+
         // Send force skip message
         plugin.getMessageManager().sendWorldMessage(world, "force-skip-by-admin",
                 Map.of("admin", initiator.getName()));
@@ -904,10 +938,16 @@ public class SleepVoteManager {
      * Event handlers for player connections and world changes
      */
     public void handlePlayerJoin(Player player) {
+        if (plugin.getHooksManager() != null && plugin.getHooksManager().isNpc(player)) {
+            return;
+        }
         World world = player.getWorld();
 
         plugin.getPlatformAdapter().runTaskLater(() -> {
-            updateBossBar(world);
+            if (!player.isOnline()) {
+                return;
+            }
+            reevaluateVotes(world);
             addPlayerToBossBar(world, player);
 
             if (plugin.getDawnAnimationManager() != null) {
@@ -920,11 +960,16 @@ public class SleepVoteManager {
      * Handles player quitting from the server
      */
     public void handlePlayerQuit(Player player) {
-        removeVoteFromWorld(player, player.getWorld(), false);
+        lastVoteTimes.remove(player.getUniqueId());
+        World world = player.getWorld();
+        removeVoteFromWorld(player, world, false);
+
+        // Re-evaluate after 1 tick so world.getPlayers() no longer includes the quitting player
+        plugin.getPlatformAdapter().runTaskLater(() -> reevaluateVotes(world), 1L);
 
         // Handle dawn animation player quit
         if (plugin.getDawnAnimationManager() != null) {
-            plugin.getDawnAnimationManager().handlePlayerQuit(player);
+            plugin.getDawnAnimationManager().handlePlayerQuit();
         }
     }
 
@@ -932,17 +977,33 @@ public class SleepVoteManager {
      * Handles player changing worlds
      */
     public void handlePlayerChangeWorld(Player player, World fromWorld, World toWorld) {
+        if (plugin.getHooksManager() != null && plugin.getHooksManager().isNpc(player)) {
+            return;
+        }
         removeVoteFromWorld(player, fromWorld, false);
 
-        // Add to new world's boss bar
-        addPlayerToBossBar(toWorld, player);
+        plugin.getPlatformAdapter().runTaskLater(() -> {
+            reevaluateVotes(fromWorld);
+            reevaluateVotes(toWorld);
+            if (player.isOnline() && player.getWorld().equals(toWorld)) {
+                addPlayerToBossBar(toWorld, player);
+            }
+        }, 1L);
     }
 
     private void addPlayerToBossBar(World world, Player player) {
+        if (plugin.getHooksManager() != null && plugin.getHooksManager().isNpc(player)) {
+            return;
+        }
         BossBar bossBar = worldBossBars.get(world.getUID());
-        if (bossBar != null && !bossBar.getPlayers().contains(player)) {
+        if (bossBar != null && bossBar.isVisible() && !bossBar.getPlayers().contains(player)) {
             bossBar.addPlayer(player);
         }
+    }
+
+    private double getMaxHealth(Player player) {
+        AttributeInstance maxHealth = player.getAttribute(Attribute.MAX_HEALTH);
+        return maxHealth != null ? maxHealth.getValue() : 20.0;
     }
 
     public void shutdown() {
@@ -966,5 +1027,6 @@ public class SleepVoteManager {
         skipTasks.clear();
         voteTimeoutTasks.clear();
         nightCheckTasks.clear();
+        lastVoteTimes.clear();
     }
 }

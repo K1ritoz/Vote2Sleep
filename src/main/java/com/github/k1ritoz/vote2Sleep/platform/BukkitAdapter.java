@@ -25,7 +25,7 @@ public class BukkitAdapter implements PlatformAdapter {
 
     @Override
     public boolean isVersionSupported() {
-        return getMinecraftVersion() >= 1210; // 1.21.0
+        return MinecraftVersion.isSupported();
     }
 
     @Override
@@ -61,12 +61,12 @@ public class BukkitAdapter implements PlatformAdapter {
     @Override
     public double[] getTPS() {
         try {
-            // Try to get TPS if available (newer Spigot/Paper versions)
-            return new double[]{
-                    (double) Bukkit.getServer().getClass().getMethod("getTPS").invoke(Bukkit.getServer(), new Object[0])
-            };
+            Object result = Bukkit.getServer().getClass().getMethod("getTPS").invoke(Bukkit.getServer());
+            if (result instanceof double[] tps && tps.length > 0) {
+                return tps;
+            }
+            return new double[]{20.0, 20.0, 20.0};
         } catch (Exception e) {
-            // Fallback to default TPS values
             return new double[]{20.0, 20.0, 20.0};
         }
     }
@@ -74,11 +74,5 @@ public class BukkitAdapter implements PlatformAdapter {
     @Override
     public boolean isAsyncSafe() {
         return true; // Bukkit/Spigot/Paper/Purpur is generally safe for async tasks
-    }
-
-    private int getMinecraftVersion() {
-        String version = Bukkit.getBukkitVersion();
-        String[] parts = version.split("-")[0].split("\\.");
-        return Integer.parseInt(parts[1]) * 100 + (parts.length > 2 ? Integer.parseInt(parts[2]) : 0);
     }
 }

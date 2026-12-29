@@ -49,10 +49,12 @@ A modern, feature-rich sleep voting plugin for Minecraft servers that allows pla
 - **Action Bar Updates**: Real-time voting status in action bar
 
 ### Advanced Features
-- **Database Integration**: SQLite and MySQL support for statistics
+- **AFK & NPC Exclusion**: Supports Essentials, CMI, PlaceholderAPI, generic AFK plugins, internal fallback, and excludes NPCs (Citizens, FancyNpcs, ZNPCsPlus, `NPC` metadata)
+- **Smooth Dawn Animation**: Tick-by-tick `setFullTime` animation with configurable easing (`EASE_IN_OUT`, `EASE_IN`, `EASE_OUT`, `LINEAR`) that never alters crop growth or day count
+- **Anti-Spam Protection**: Configurable vote cooldown and safe skip countdown handling
+- **Modern Messaging**: Supports MiniMessage tags (on Paper/Purpur/Folia) alongside legacy `&` and `&#RRGGBB` codes (with Spigot fallback)
+- **Lightweight Packaging & Async SQLite**: SQLite is loaded via server `libraries:` instead of shaded into the JAR, and writes execute asynchronously
 - **PlaceholderAPI Support**: Rich placeholders for other plugins
-- **WorldGuard Integration**: Region-based permissions (planned)
-- **Essentials Integration**: AFK player detection (planned)
 - **Developer API**: Comprehensive API for other plugins
 
 ## 🚀 Installation
@@ -97,6 +99,7 @@ settings:
   maximum-players: -1           # No maximum limit
   skip-delay-seconds: 3         # 3 second countdown
   vote-timeout-seconds: 60      # Votes expire after 60 seconds
+  vote-cooldown-seconds: 10     # Cooldown between casting votes (0 to disable)
   allow-storm-skip: true        # Allow storm skipping
   allow-night-skip: true        # Allow night skipping
   reset-statistics: true        # Reset phantom statistics

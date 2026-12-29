@@ -2,7 +2,11 @@ package com.github.k1ritoz.vote2Sleep.managers;
 
 import com.github.k1ritoz.vote2Sleep.Vote2Sleep;
 import com.github.k1ritoz.vote2Sleep.data.SleepVote;
-import org.bukkit.*;
+import com.github.k1ritoz.vote2Sleep.utils.SoundResolver;
+import org.bukkit.Location;
+import org.bukkit.Particle;
+import org.bukkit.Sound;
+import org.bukkit.World;
 import org.bukkit.entity.Player;
 
 import java.util.List;
@@ -16,94 +20,111 @@ public class EffectsManager {
     }
 
     public void playVoteEffects(World world, Player voter) {
-        // Sound effect
+        // Sound effect (scheduled per player for Folia thread safety)
         if (plugin.getConfigManager().areSoundsEnabled()) {
             playSound(world, plugin.getConfigManager().getVoteSound());
         }
 
-        // Particle effect around voter (only if particle effects are enabled)
-        if (plugin.getConfigManager().areParticleEffectsEnabled() && voter.isOnline()) {
-            Location loc = voter.getLocation();
-            world.spawnParticle(Particle.HAPPY_VILLAGER, loc.add(0, 1, 0), 10, 0.5, 0.5, 0.5, 0.1);
-        }
-
-        // Action bar for all players
-        if (plugin.getConfigManager().isActionBarEnabled()) {
-            for (Player player : world.getPlayers()) {
-                plugin.getMessageManager().sendActionBar(player, "vote-cast-actionbar",
-                        java.util.Map.of("player", voter.getName()));
-            }
+        // Particle effect around voter (scheduled on voter's entity thread for Folia)
+        if (plugin.getConfigManager().areParticleEffectsEnabled() && voter.isOnline() && !isNpc(voter)) {
+            plugin.getPlatformAdapter().runTaskLaterForPlayer(voter, p -> {
+                if (p.isOnline()) {
+                    Location loc = p.getLocation().add(0, 1, 0);
+                    p.getWorld().spawnParticle(Particle.HAPPY_VILLAGER, loc, 10, 0.5, 0.5, 0.5, 0.1);
+                }
+            }, 1L);
         }
     }
 
     public void playSkipEffects(World world, List<SleepVote> votes, boolean wasNight) {
-        // Sound effect
+        // Sound effect (per player for Folia safety)
         if (plugin.getConfigManager().areSoundsEnabled()) {
             playSound(world, plugin.getConfigManager().getSkipSound());
         }
 
-        // Title effect (only if title are enabled)
+        // Title effect (per player for Folia safety)
         if (plugin.getConfigManager().areTitlesEnabled()) {
             int fadeIn = plugin.getConfigManager().getTitleFadeIn();
             int stay = plugin.getConfigManager().getTitleStay();
             int fadeOut = plugin.getConfigManager().getTitleFadeOut();
 
-            String title = wasNight ? plugin.getMessageManager().getMessage("skip-title")
-                    : plugin.getMessageManager().getMessage("storm-skip-title");
-            String subtitle = wasNight ? plugin.getMessageManager().getMessage("skip-subtitle")
-                    : plugin.getMessageManager().getMessage("storm-skip-subtitle");
+            String titleKey = wasNight ? "skip-title" : "storm-skip-title";
+            String subtitleKey = wasNight ? "skip-subtitle" : "storm-skip-subtitle";
 
             for (Player player : world.getPlayers()) {
-                player.sendTitle(title, subtitle, fadeIn, stay, fadeOut);
+                if (isNpc(player)) {
+                    continue;
+                }
+                plugin.getPlatformAdapter().runTaskLaterForPlayer(player, p -> {
+                    if (p.isOnline() && p.getWorld().equals(world)) {
+                        plugin.getMessageManager().sendTitle(p, titleKey, subtitleKey, fadeIn, stay, fadeOut);
+                    }
+                }, 1L);
             }
         }
 
-
-        // Particle effects at voting locations (only if particle effects are enabled)
+        // Particle effects at voting locations (scheduled on each location's region thread for Folia)
         if (plugin.getConfigManager().areParticleEffectsEnabled()) {
             for (SleepVote vote : votes) {
-                Location loc = vote.getLocation();
-                if (loc.getWorld().equals(world)) {
-                    world.spawnParticle(Particle.END_ROD, loc.add(0, 2, 0), 20, 1, 1, 1, 0.1);
+                Location voteLoc = vote.getLocation();
+                if (voteLoc != null && voteLoc.getWorld() != null && voteLoc.getWorld().equals(world)) {
+                    Location particleLoc = voteLoc.clone().add(0, 2, 0);
+                    plugin.getPlatformAdapter().runTaskForLocation(particleLoc, () ->
+                            world.spawnParticle(Particle.END_ROD, particleLoc, 20, 1, 1, 1, 0.1), 1L);
                 }
             }
         }
 
-        // Lightning effect (visual only)
+        // Lightning effect (visual only, scheduled on each player's entity thread for Folia)
         if (plugin.getConfigManager().isLightningOnSkipEnabled()) {
             double lightningChance = plugin.getConfigManager().getLightningChance();
 
             for (Player player : world.getPlayers()) {
-                if (Math.random() < lightningChance) {
-                    Location loc = player.getLocation();
-                    world.strikeLightningEffect(loc);
-
-                    if (plugin.getConfigManager().isDebugMode()) {
-                        plugin.getLogger().info("Lightning effect triggered for player " + player.getName() + " at " + loc);
-                    }
+                if (isNpc(player) || Math.random() >= lightningChance) {
+                    continue;
                 }
+                plugin.getPlatformAdapter().runTaskLaterForPlayer(player, p -> {
+                    if (p.isOnline() && p.getWorld().equals(world)) {
+                        Location loc = p.getLocation();
+                        p.getWorld().strikeLightningEffect(loc);
+
+                        if (plugin.getConfigManager().isDebugMode()) {
+                            plugin.getLogger().info("Lightning effect triggered for player " + p.getName() + " at " + loc);
+                        }
+                    }
+                }, 1L);
             }
-        } else {
-            // Optional: Send message explaining why lightning is disabled
-            if (plugin.getConfigManager().isDebugMode()) {
-                plugin.getLogger().info("Lightning effects are disabled to prevent 'Surge Protector' achievement");
-            }
+        } else if (plugin.getConfigManager().isDebugMode()) {
+            plugin.getLogger().info("Lightning effects are disabled to prevent 'Surge Protector' achievement");
         }
     }
 
     private void playSound(World world, String soundName) {
-        try {
-            Sound sound = Sound.valueOf(soundName);
-            for (Player player : world.getPlayers()) {
-                player.playSound(player.getLocation(), sound, 1.0f, 1.0f);
-            }
-        } catch (IllegalArgumentException e) {
+        Sound sound = SoundResolver.resolve(soundName);
+        if (sound == null) {
             plugin.getLogger().warning("Invalid sound name: " + soundName);
-            // Fallback to default sound
-            for (Player player : world.getPlayers()) {
-                player.playSound(player.getLocation(), Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 1.0f, 1.0f);
-            }
+            sound = SoundResolver.resolveKey("minecraft:entity.experience_orb.pickup");
         }
+
+        if (sound == null) {
+            return;
+        }
+
+        Sound finalSound = sound;
+        for (Player player : world.getPlayers()) {
+            if (isNpc(player)) {
+                continue;
+            }
+            plugin.getPlatformAdapter().runTaskLaterForPlayer(player, p -> {
+                if (p.isOnline() && p.getWorld().equals(world)) {
+                    p.playSound(p.getLocation(), finalSound, 1.0f, 1.0f);
+                }
+            }, 1L);
+        }
+    }
+
+    private boolean isNpc(Player player) {
+        return plugin.getHooksManager() != null && plugin.getHooksManager().isNpc(player);
     }
 
     public void cleanup() {

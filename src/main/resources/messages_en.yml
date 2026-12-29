@@ -1,9 +1,9 @@
 # Vote2Sleep Messages
-# Use & for color codes
+# Use & for color codes, &#RRGGBB for hex, or MiniMessage tags (on Paper/Purpur/Folia)
 # Available placeholders: {player}, {world}, {current}, {required}, {remaining}, {seconds}, {admin}
 
 # Message version - Automatically managed, DO NOT MODIFY
-message-version: "3"
+message-version: "4"
 
 # ===================================
 # GENERAL MESSAGES
@@ -16,6 +16,7 @@ player-exempt: "&cYou are exempt from sleep voting!"
 player-afk: "&cYou are marked as AFK and are excluded from sleep voting!"
 cannot-sleep-now: "&cYou can only vote for sleep during night or storms!"
 already-voted: "&cYou have already voted for sleep!"
+vote-cooldown: "&cYou can vote again in &e{seconds} &cseconds!"
 no-permission: "&cYou don't have permission to use this command!"
 bed-interaction-disabled: "&cBed interaction is disabled! Use /sleep instead to vote."
 

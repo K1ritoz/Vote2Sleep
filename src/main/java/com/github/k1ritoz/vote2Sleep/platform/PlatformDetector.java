@@ -20,11 +20,6 @@ public class PlatformDetector {
             return new PaperAdapter();
         }
 
-        // Check for Sponge
-        if (isSpongePresent()) {
-            return new SpongeAdapter();
-        }
-
         // Fallback to Bukkit/Spigot
         return new BukkitAdapter();
     }
@@ -78,15 +73,6 @@ public class PlatformDetector {
             } catch (ClassNotFoundException ex) {
                 return false;
             }
-        }
-    }
-
-    private static boolean isSpongePresent() {
-        try {
-            Class.forName("org.spongepowered.api.Sponge");
-            return true;
-        } catch (ClassNotFoundException e) {
-            return false;
         }
     }
 }

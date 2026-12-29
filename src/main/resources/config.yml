@@ -2,7 +2,7 @@
 # A modern sleep voting plugin for Minecraft servers
 
 # Configuration version - Automatically managed, DO NOT MODIFY
-config-version: "3"
+config-version: "4"
 
 # ===================================
 # GENERAL SETTINGS
@@ -26,6 +26,10 @@ settings:
 
   # Time in seconds before votes automatically expire
   vote-timeout-seconds: 60
+
+  # Cooldown in seconds between casting votes per player (0 to disable)
+  # Prevents spamming /sleep or entering/leaving beds rapidly
+  vote-cooldown-seconds: 10
 
   # Allow skipping storms during day time
   allow-storm-skip: true
@@ -70,8 +74,8 @@ display:
   # Sound effects
   sounds:
     enabled: true
-    vote-sound: "BLOCK_NOTE_BLOCK_CHIME"
-    skip-sound: "ENTITY_EXPERIENCE_ORB_PICKUP"
+    vote-sound: "minecraft:block.note_block.chime"
+    skip-sound: "minecraft:entity.experience_orb.pickup"
 
   # Action bar messages
   actionbar:
@@ -107,7 +111,14 @@ animation:
     # Total duration of the animation in seconds (1-30)
     duration-seconds: 3
 
-    # Number of animation steps (8-256) (more steps = smoother animation, but the animation time will increase.)
+    # Target time of day to reach when night is skipped (0 = sunrise, 1000 = morning)
+    target-time: 1000
+
+    # Easing curve for dawn progression: EASE_IN_OUT, EASE_IN, EASE_OUT, LINEAR
+    easing: "EASE_IN_OUT"
+
+    # Deprecated: retained for backwards compatibility only.
+    # The dawn animation now advances smoothly every server tick.
     animation-steps: 32
 
     # Title messages during animation
@@ -165,7 +176,8 @@ afk-detection:
 
     # Extra generic checks. Disable only if another plugin conflicts with them.
     metadata: true
-    sleeping-ignored: true
+    # Disabled by default to avoid false AFK flags from plugins/permissions like essentials.sleepingignored or CMI
+    sleeping-ignored: false
 
   # Fallback detector used when hooks cannot determine the AFK state.
   internal:
@@ -190,6 +202,9 @@ advanced:
 
   # Enable metrics collection (bStats)
   metrics: true
+
+  # Ignore NPCs (Citizens, FancyNpcs, ZNPCsPlus, metadata "NPC") from vote counts and displays
+  ignore-npcs: true
 
   # Game modes exempt from voting
   exempt-gamemodes:

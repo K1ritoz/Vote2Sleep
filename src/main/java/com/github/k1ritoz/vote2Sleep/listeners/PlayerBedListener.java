@@ -21,10 +21,15 @@ public class PlayerBedListener implements Listener {
         if (event.isCancelled()) return;
 
         Player player = event.getPlayer();
+        if (plugin.getHooksManager() != null && plugin.getHooksManager().isNpc(player)) {
+            return;
+        }
 
-        // Check if bed interaction is enabled in config
+        // Only notify about disabled bed interaction in worlds where Vote2Sleep is enabled
         if (!plugin.getConfigManager().isBedInteractionEnabled()) {
-            plugin.getMessageManager().sendMessage(player, "bed-interaction-disabled");
+            if (plugin.getConfigManager().isWorldEnabled(player.getWorld())) {
+                plugin.getMessageManager().sendMessage(player, "bed-interaction-disabled");
+            }
             return;
         }
 
@@ -62,6 +67,9 @@ public class PlayerBedListener implements Listener {
     @EventHandler(priority = EventPriority.MONITOR)
     public void onPlayerBedLeave(PlayerBedLeaveEvent event) {
         Player player = event.getPlayer();
+        if (plugin.getHooksManager() != null && plugin.getHooksManager().isNpc(player)) {
+            return;
+        }
 
         try {
             plugin.getVoteManager().removeSleepVote(player);

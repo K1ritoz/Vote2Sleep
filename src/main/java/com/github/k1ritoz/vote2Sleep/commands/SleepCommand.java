@@ -1,18 +1,22 @@
 package com.github.k1ritoz.vote2Sleep.commands;
 
 import com.github.k1ritoz.vote2Sleep.Vote2Sleep;
+import com.github.k1ritoz.vote2Sleep.utils.PluginMetadata;
+import com.github.k1ritoz.vote2Sleep.utils.WorldIdentity;
 import org.bukkit.World;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.TabCompleter;
 import org.bukkit.entity.Player;
+import org.jetbrains.annotations.NotNull;
 
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 public class SleepCommand implements CommandExecutor, TabCompleter {
 
@@ -23,7 +27,8 @@ public class SleepCommand implements CommandExecutor, TabCompleter {
     }
 
     @Override
-    public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
+    public boolean onCommand(@NotNull CommandSender sender, @NotNull Command command,
+                             @NotNull String label, @NotNull String[] args) {
 
         if (args.length == 0) {
             if (sender instanceof Player) {
@@ -69,11 +74,11 @@ public class SleepCommand implements CommandExecutor, TabCompleter {
                 return handleForceCommand(sender);
 
             case "config":
-                return handleConfigCommand(sender, args);
+                return handleConfigCommand(sender, label, args);
 
             case "language":
             case "lang":
-                return handleLanguageCommand(sender, args);
+                return handleLanguageCommand(sender, label, args);
 
             default:
                 sendHelpMessage(sender);
@@ -108,7 +113,7 @@ public class SleepCommand implements CommandExecutor, TabCompleter {
         }
     }
 
-    private boolean handleLanguageCommand(CommandSender sender, String[] args) {
+    private boolean handleLanguageCommand(CommandSender sender, String label, String[] args) {
         if (!sender.hasPermission("vote2sleep.admin")) {
             sendLocalizedMessage(sender, "no-permission");
             return true;
@@ -117,7 +122,7 @@ public class SleepCommand implements CommandExecutor, TabCompleter {
         if (args.length < 2) {
             sender.sendMessage("§7Current language: §e" + plugin.getMessageManager().getCurrentLanguage());
             sender.sendMessage("§7Available languages: §aen§7, §apt_br");
-            sender.sendMessage("§7Usage: §e/" + args[0] + " language <en|pt_br>");
+            sender.sendMessage("§7Usage: §e/" + label + " language <en|pt_br>");
             return true;
         }
 
@@ -159,7 +164,7 @@ public class SleepCommand implements CommandExecutor, TabCompleter {
 
         player.sendMessage(plugin.getMessageManager().getMessage("status.header"));
         player.sendMessage(plugin.getMessageManager().getMessage("status.world",
-                Map.of("world", world.getName())));
+                Map.of("world", WorldIdentity.key(world))));
         player.sendMessage(plugin.getMessageManager().getMessage("status.current-votes",
                 Map.of("current", String.valueOf(currentVotes), "required", String.valueOf(requiredVotes))));
         player.sendMessage(plugin.getMessageManager().getMessage("status.you-voted",
@@ -192,7 +197,7 @@ public class SleepCommand implements CommandExecutor, TabCompleter {
         } else {
             plugin.getConfigManager().enableWorld(world);
             plugin.getMessageManager().sendMessage(player, "world-enabled",
-                    Map.of("world", world.getName()));
+                    Map.of("world", WorldIdentity.key(world)));
         }
 
         return true;
@@ -218,7 +223,7 @@ public class SleepCommand implements CommandExecutor, TabCompleter {
             // Clear any existing votes
             plugin.getVoteManager().clearVotes(world);
             plugin.getMessageManager().sendMessage(player, "world-disabled",
-                    Map.of("world", world.getName()));
+                    Map.of("world", WorldIdentity.key(world)));
         }
 
         return true;
@@ -246,7 +251,7 @@ public class SleepCommand implements CommandExecutor, TabCompleter {
         // Display plugin statistics
         sender.sendMessage(plugin.getMessageManager().getMessage("stats.header"));
         sender.sendMessage(plugin.getMessageManager().getMessage("stats.plugin-version",
-                Map.of("version", plugin.getDescription().getVersion())));
+                Map.of("version", PluginMetadata.getVersion(plugin))));
         sender.sendMessage(plugin.getMessageManager().getMessage("stats.platform",
                 Map.of("platform", plugin.getPlatformAdapter().getPlatformName())));
         sender.sendMessage(plugin.getMessageManager().getMessage("stats.enabled-worlds",
@@ -309,14 +314,14 @@ public class SleepCommand implements CommandExecutor, TabCompleter {
         return true;
     }
 
-    private boolean handleConfigCommand(CommandSender sender, String[] args) {
+    private boolean handleConfigCommand(CommandSender sender, String label, String[] args) {
         if (!sender.hasPermission("vote2sleep.config")) {
             sendLocalizedMessage(sender, "no-permission");
             return true;
         }
 
         if (args.length < 2) {
-            sender.sendMessage("§cUsage: /" + args[0] + " config <setting> [value]");
+            sender.sendMessage("§cUsage: /" + label + " config <setting> [value]");
             sender.sendMessage("§7Available settings: vote-percentage, min-players, max-players");
             return true;
         }
@@ -334,7 +339,7 @@ public class SleepCommand implements CommandExecutor, TabCompleter {
             switch (setting) {
                 case "vote-percentage":
                     double percentage = plugin.getConfigManager().getVotePercentage(world);
-                    sender.sendMessage("§7Vote percentage for §e" + world.getName() + "§7: §a" + (percentage * 100) + "%");
+                    sender.sendMessage("§7Vote percentage for §e" + WorldIdentity.key(world) + "§7: §a" + (percentage * 100) + "%");
                     break;
                 case "min-players":
                     int min = plugin.getConfigManager().getMinimumPlayers();
@@ -360,7 +365,7 @@ public class SleepCommand implements CommandExecutor, TabCompleter {
                             return true;
                         }
                         plugin.getConfigManager().setVotePercentage(world, percentage);
-                        sender.sendMessage("§aVote percentage for §e" + world.getName() + "§a set to §e" + (percentage * 100) + "%");
+                        sender.sendMessage("§aVote percentage for §e" + WorldIdentity.key(world) + "§a set to §e" + (percentage * 100) + "%");
                     } catch (NumberFormatException e) {
                         sender.sendMessage("§cInvalid number: " + value);
                     }
@@ -379,9 +384,15 @@ public class SleepCommand implements CommandExecutor, TabCompleter {
         sender.sendMessage(plugin.getMessageManager().getMessage("help.vote"));
         sender.sendMessage(plugin.getMessageManager().getMessage("help.status"));
 
-        if (sender.hasPermission("vote2sleep.admin")) {
+        if (sender.hasPermission("vote2sleep.enable")) {
             sender.sendMessage(plugin.getMessageManager().getMessage("help.enable"));
+        }
+
+        if (sender.hasPermission("vote2sleep.disable")) {
             sender.sendMessage(plugin.getMessageManager().getMessage("help.disable"));
+        }
+
+        if (sender.hasPermission("vote2sleep.reload")) {
             sender.sendMessage(plugin.getMessageManager().getMessage("help.reload"));
         }
 
@@ -405,35 +416,42 @@ public class SleepCommand implements CommandExecutor, TabCompleter {
     }
 
     @Override
-    public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
+    public List<String> onTabComplete(@NotNull CommandSender sender, @NotNull Command command,
+                                      @NotNull String alias, @NotNull String[] args) {
         List<String> completions = new ArrayList<>();
 
         if (args.length == 1) {
-            List<String> subCommands = Arrays.asList("vote", "status", "help");
+            List<String> subCommands = new ArrayList<>(Arrays.asList("vote", "status", "help"));
 
-            if (sender.hasPermission("vote2sleep.admin")) {
-                subCommands = new ArrayList<>(subCommands);
-                subCommands.addAll(Arrays.asList("enable", "disable", "reload"));
+            if (sender.hasPermission("vote2sleep.enable")) {
+                subCommands.add("enable");
+            }
+
+            if (sender.hasPermission("vote2sleep.disable")) {
+                subCommands.add("disable");
+            }
+
+            if (sender.hasPermission("vote2sleep.reload")) {
+                subCommands.add("reload");
             }
 
             if (sender.hasPermission("vote2sleep.stats")) {
-                subCommands = new ArrayList<>(subCommands);
                 subCommands.add("stats");
             }
 
             if (sender.hasPermission("vote2sleep.cancel")) {
-                subCommands = new ArrayList<>(subCommands);
                 subCommands.add("cancel");
             }
 
             if (sender.hasPermission("vote2sleep.force")) {
-                subCommands = new ArrayList<>(subCommands);
                 subCommands.add("force");
             }
 
             if (sender.hasPermission("vote2sleep.config")) {
-                subCommands = new ArrayList<>(subCommands);
                 subCommands.add("config");
+            }
+
+            if (sender.hasPermission("vote2sleep.admin")) {
                 subCommands.add("language");
             }
 
@@ -442,14 +460,15 @@ public class SleepCommand implements CommandExecutor, TabCompleter {
                     .collect(Collectors.toList());
         }
 
-        if (args.length == 2 && args[0].equalsIgnoreCase("config")) {
-            return Arrays.asList("vote-percentage", "min-players", "max-players").stream()
+        if (args.length == 2 && args[0].equalsIgnoreCase("config") && sender.hasPermission("vote2sleep.config")) {
+            return Stream.of("vote-percentage", "min-players", "max-players")
                     .filter(s -> s.toLowerCase().startsWith(args[1].toLowerCase()))
                     .collect(Collectors.toList());
         }
 
-        if (args.length == 2 && args[0].equalsIgnoreCase("language")) {
-            return Arrays.asList("en", "pt_br").stream()
+        if (args.length == 2 && (args[0].equalsIgnoreCase("language") || args[0].equalsIgnoreCase("lang"))
+                && sender.hasPermission("vote2sleep.admin")) {
+            return Stream.of("en", "pt_br")
                     .filter(s -> s.toLowerCase().startsWith(args[1].toLowerCase()))
                     .collect(Collectors.toList());
         }
