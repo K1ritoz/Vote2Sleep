@@ -152,7 +152,7 @@ public class ConfigurationManager {
     public boolean isDatabaseEnabled() { return config.getBoolean("advanced.database.enabled", false); }
     public String getDatabaseType() { return config.getString("advanced.database.type", "SQLITE"); }
     public boolean isUpdateCheckEnabled() { return config.getBoolean("advanced.update-checker", true); }
-    public boolean isDebugMode() { return config.getBoolean("advanced.debug-mode", false); }
+    public boolean isDebugMode() { return config != null && config.getBoolean("advanced.debug-mode", false); }
     public boolean isMetricsEnabled() { return config.getBoolean("advanced.metrics", true); }
     public boolean shouldIgnoreNpcs() { return config.getBoolean("advanced.ignore-npcs", true); }
     public boolean shouldIgnoreVanished() { return config.getBoolean("advanced.ignore-vanished", true); }

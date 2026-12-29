@@ -336,7 +336,11 @@ public class AutoConfigUpdater {
     }
 
     private boolean isDebugMode() {
-        return plugin.getConfigManager() != null && plugin.getConfigManager().isDebugMode();
+        try {
+            return plugin.getConfigManager() != null && plugin.getConfigManager().isDebugMode();
+        } catch (RuntimeException ignored) {
+            return false;
+        }
     }
 
     private void deleteTempFile(File tempFile) {

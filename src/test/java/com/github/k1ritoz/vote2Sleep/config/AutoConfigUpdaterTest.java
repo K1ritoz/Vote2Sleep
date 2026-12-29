@@ -29,6 +29,8 @@ class AutoConfigUpdaterTest {
             String name = inv.getArgument(0, String.class);
             return getClass().getClassLoader().getResourceAsStream(name);
         });
+        // Simulate real first-boot state where ConfigurationManager exists but config has not loaded yet
+        when(plugin.getConfigManager()).thenReturn(new ConfigurationManager(plugin));
         return plugin;
     }
 
