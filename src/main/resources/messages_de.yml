@@ -1,0 +1,114 @@
+# Vote2Sleep Nachrichten - Deutsch
+# Nutze & für Farbcodes, &#RRGGBB für Hex oder MiniMessage-Tags (auf Paper/Purpur/Folia)
+# Verfügbare Platzhalter: {player}, {world}, {current}, {required}, {remaining}, {seconds}, {admin}
+
+# Nachrichtenversion - Automatisch verwaltet, NICHT ÄNDERN
+message-version: "4"
+
+# ===================================
+# ALLGEMEINE NACHRICHTEN
+# ===================================
+prefix: "&8[&bVote2Sleep&8] &r"
+
+# Fehlermeldungen
+world-not-enabled: "&cVote2Sleep ist in dieser Welt nicht aktiviert!"
+player-exempt: "&cDu bist von der Schlafabstimmung ausgenommen!"
+player-afk: "&cDu bist als AFK markiert und von der Schlafabstimmung ausgeschlossen!"
+cannot-sleep-now: "&cDu kannst nur nachts oder bei Gewitter/Regen abstimmen!"
+already-voted: "&cDu hast bereits für das Schlafen gestimmt!"
+vote-cooldown: "&cDu kannst in &e{seconds} &cSekunden wieder abstimmen!"
+no-permission: "&cDu hast keine Berechtigung für diesen Befehl!"
+bed-interaction-disabled: "&cBett-Interaktion ist deaktiviert! Nutze stattdessen /sleep."
+
+# Abstimmungsnachrichten
+vote-removed: "&aDeine Schlafstimme wurde entfernt!"
+not-voted: "&cDu hast noch nicht für das Schlafen gestimmt!"
+vote-cast: "&a{current}&7/&a{required} &7Spieler haben fürs Schlafen gestimmt! &8(&c{remaining} &7übrig)"
+vote-cast-hover: "&aKlicke, um fürs Schlafen zu stimmen (&e/sleep&a)"
+vote-timeout: "&cDie Schlafabstimmung ist abgelaufen! Alle Stimmen wurden zurückgesetzt."
+
+# Überspringen-Nachrichten
+skip-countdown: "&eDie Nacht wird in &a{seconds} &eSekunden übersprungen..."
+storm-skip-countdown: "&eDas Unwetter wird in &a{seconds} &eSekunden beendet..."
+night-skipped: "&aDie Nacht wurde übersprungen! Guten Morgen! &f✨"
+storm-skipped: "&aDas Unwetter hat sich verzogen! Die Sonne scheint wieder! &e☀"
+force-skip-by-admin: "&e{admin} &ahat das Überspringen der Nacht erzwungen!"
+
+# Admin-Nachrichten
+world-enabled: "&aVote2Sleep wurde für die Welt &e{world}&a aktiviert!"
+world-disabled: "&cVote2Sleep wurde für die Welt &e{world}&c deaktiviert!"
+already-enabled: "&cVote2Sleep ist in dieser Welt bereits aktiviert!"
+already-disabled: "&cVote2Sleep ist in dieser Welt bereits deaktiviert!"
+reload-success: "&aVote2Sleep-Konfiguration erfolgreich neu geladen!"
+votes-cancelled-by-admin: "&c{admin} &ehat alle Schlafstimmen abgebrochen!"
+weather-cleared-votes-cancelled: "&eDas Wetter hat sich aufgeklärt! Die Schlafabstimmung wurde abgebrochen."
+
+# ===================================
+# ANZEIGE-NACHRICHTEN
+# ===================================
+# Bossbar
+boss-bar-title: "Schlafabstimmung: {current}/{required}"
+
+# Titel
+skip-title: "&a&lNacht übersprungen!"
+skip-subtitle: "&eGuten Morgen! &f✨"
+storm-skip-title: "&a&lUnwetter beendet!"
+storm-skip-subtitle: "&eDie Sonne scheint wieder! &e☀"
+
+# Actionbar
+vote-cast-actionbar: "&a{player} &7hat fürs Schlafen gestimmt! &8(&a{current}&7/&a{required}&8)"
+
+# ===================================
+# SONNENAUFGANG-ANIMATION
+# ===================================
+dawn-animation-title: "Die Zeit vergeht..."
+dawn-animation-progress: "Der Morgen naht... {progress}%"
+dawn-animation-start-title: "&e&lDie Zeit fließt"
+dawn-animation-start-subtitle: "&7Die Nacht weicht..."
+dawn-animation-complete-title: "&a&lGuten Morgen!"
+dawn-animation-complete-subtitle: "&eDie Sonne geht auf! &f✨"
+dawn-animation-complete: "&eDer Morgen bricht an! Guten Morgen zusammen! &f✨"
+dawn-animation-active: "&eDie Abstimmung ist bereits abgeschlossen! Warte auf das Ende der Animation."
+
+# ===================================
+# BEFEHLSHILFE
+# ===================================
+help:
+  header: "&b&l=== Vote2Sleep Hilfe ==="
+  vote: "&e/sleep &7- Fürs Überspringen von Nacht oder Unwetter stimmen"
+  unvote: "&e/sleep unvote &7- Deine Schlafstimme entfernen"
+  status: "&e/sleep status &7- Aktuellen Abstimmungsstatus anzeigen"
+  enable: "&e/sleep enable &7- Plugin in der aktuellen Welt aktivieren"
+  disable: "&e/sleep disable &7- Plugin in der aktuellen Welt deaktivieren"
+  reload: "&e/sleep reload &7- Konfiguration neu laden"
+  stats: "&e/sleep stats &7- Plugin-Statistiken anzeigen"
+  cancel: "&e/sleep cancel &7- Aktuelle Stimmen abbrechen"
+  force: "&e/sleep force &7- Nacht/Unwetter sofort überspringen"
+  debug: "&e/sleep debug [spieler] &7- AFK/NPC/Vanish-Diagnose anzeigen"
+  help: "&e/sleep help &7- Diese Hilfe anzeigen"
+
+# ===================================
+# STATUS-NACHRICHTEN
+# ===================================
+status:
+  header: "&b&l=== Vote2Sleep Status ==="
+  world: "&7Welt: &e{world}"
+  current-votes: "&7Aktuelle Stimmen: &a{current}&7/&a{required}"
+  you-voted: "&7Du hast abgestimmt: {status}"
+  can-sleep: "&7Schlafen möglich: {status}"
+  progress: "&7Fortschritt: &e{progress}%"
+
+# Statuswerte
+status-yes: "&aJa"
+status-no: "&cNein"
+
+# ===================================
+# STATISTIK-NACHRICHTEN
+# ===================================
+stats:
+  header: "&b&l=== Vote2Sleep Statistiken ==="
+  plugin-version: "&7Plugin-Version: &e{version}"
+  platform: "&7Plattform: &e{platform}"
+  enabled-worlds: "&7Aktive Welten: &e{count}"
+  server-tps: "&7Server-TPS: &e{tps}"
+  database-status: "&7Datenbank: {status}"

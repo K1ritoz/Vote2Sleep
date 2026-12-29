@@ -158,17 +158,19 @@ public class SleepCommand implements CommandExecutor, TabCompleter {
             return true;
         }
 
+        List<String> available = plugin.getMessageManager().getAvailableLanguages();
+        String joined = String.join(", ", available);
+
         if (args.length < 2) {
             sender.sendMessage("§7Current language: §e" + plugin.getMessageManager().getCurrentLanguage());
-            sender.sendMessage("§7Available languages: §aen§7, §apt_br");
-            sender.sendMessage("§7Usage: §e/" + label + " language <en|pt_br>");
+            sender.sendMessage("§7Available languages: §a" + joined);
+            sender.sendMessage("§7Usage: §e/" + label + " language <" + String.join("|", available) + ">");
             return true;
         }
 
-        String newLanguage = args[1].toLowerCase();
-
-        if (!newLanguage.equals("en") && !newLanguage.equals("pt_br")) {
-            sender.sendMessage("§cInvalid language! Available: en, pt_br");
+        String newLanguage = args[1].trim().toLowerCase().replace('-', '_');
+        if (!newLanguage.matches("[a-z0-9_]+") || !available.contains(newLanguage)) {
+            sender.sendMessage("§cInvalid language! Available: " + joined);
             return true;
         }
 
@@ -486,7 +488,8 @@ public class SleepCommand implements CommandExecutor, TabCompleter {
 
         if (sender.hasPermission("vote2sleep.admin")) {
             sender.sendMessage(plugin.getMessageManager().getMessage("help.debug"));
-            sender.sendMessage("§e/sleep language <en|pt_br> §7- Change language");
+            String langs = String.join("|", plugin.getMessageManager().getAvailableLanguages());
+            sender.sendMessage("§e/sleep language <" + langs + "> §7- Change language");
         }
 
         sender.sendMessage(plugin.getMessageManager().getMessage("help.help"));
@@ -540,8 +543,8 @@ public class SleepCommand implements CommandExecutor, TabCompleter {
             }
 
             if ((sub.equals("language") || sub.equals("lang")) && sender.hasPermission("vote2sleep.admin")) {
-                return Stream.of("en", "pt_br")
-                        .filter(s -> s.startsWith(prefix))
+                return plugin.getMessageManager().getAvailableLanguages().stream()
+                        .filter(lang -> lang.toLowerCase().startsWith(prefix))
                         .collect(Collectors.toList());
             }
 

@@ -82,7 +82,7 @@ A modern, feature-rich sleep voting plugin for Minecraft servers that allows pla
 | `/sleep cancel [world]` | `vote2sleep.cancel` | Cancel current votes            |
 | `/sleep force [world]` | `vote2sleep.force`  | Force skip night/storm          |
 | `/sleep config` | `vote2sleep.config` | Modify settings in-game         |
-| `/sleep language` | `vote2sleep.admin`  | Change Language for messages    |
+| `/sleep language` | `vote2sleep.admin`  | Change language (`en`, `pt_br`, `de`, `es`, `fr`, `pl`, or custom) |
 
 ### Command Aliases
 - `/v2s` - Alternative command name
@@ -96,7 +96,7 @@ A modern, feature-rich sleep voting plugin for Minecraft servers that allows pla
 ```yaml
 settings:
 
-  language: "en"                # Language for messages (en/pt_br)
+  language: "en"                # Language (en, pt_br, de, es, fr, pl, or custom)
   vote-percentage: 0.5          # 50% of players required
   minimum-players: 1            # At least 1 player required
   maximum-players: -1           # No maximum limit

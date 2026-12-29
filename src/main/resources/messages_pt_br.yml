@@ -40,15 +40,8 @@ world-disabled: "&cVote2Sleep desativado para o mundo &e{world}&c!"
 already-enabled: "&cVote2Sleep já está ativado neste mundo!"
 already-disabled: "&cVote2Sleep já está desativado neste mundo!"
 reload-success: "&aConfiguração do Vote2Sleep recarregada com sucesso!"
-statistics-cleared: "&aEstatísticas foram limpas!"
-world-enabled-notice: "&aVote2Sleep está ativado neste mundo! Use /sleep para votar."
-world-disabled-notice: "&cVote2Sleep está desativado neste mundo."
 votes-cancelled-by-admin: "&c{admin} &ecancelou todos os votos para dormir!"
 weather-cleared-votes-cancelled: "&eO tempo clareou! Os votos para dormir foram cancelados."
-
-# Mensagens de efeitos
-lightning-disabled: "&eEfeitos de raio foram desabilitados por questões de conquistas."
-effects-disabled: "&eEfeitos visuais foram desabilitados na configuração."
 
 # ===================================
 # MENSAGENS DE EXIBIÇÃO
@@ -104,7 +97,6 @@ status:
   you-voted: "&7Você Votou: {status}"
   can-sleep: "&7Pode Dormir: {status}"
   progress: "&7Progresso: &e{progress}%"
-  time-remaining: "&7Tempo Restante: &e{time} segundos"
 
 # Valores de status
 status-yes: "&aSim"
@@ -119,7 +111,6 @@ stats:
   platform: "&7Plataforma: &e{platform}"
   enabled-worlds: "&7Mundos Ativos: &e{count}"
   server-tps: "&7TPS do Servidor: &e{tps}"
-  total-skips: "&7Total de Noites Puladas: &e{skips}"
   database-status: "&7Banco de Dados: {status}"
 
 # ===================================
@@ -135,12 +126,10 @@ stats:
 # {admin} - Nome do administrador
 # {status} - Status Sim/Não
 # {progress} - Percentual de progresso
-# {time} - Tempo restante
 # {version} - Versão do plugin
 # {platform} - Plataforma do servidor
 # {count} - Contagem numérica
 # {tps} - TPS do servidor
-# {skips} - Número de pulos
 
 # ===================================
 # NOTAS DE ATUALIZAÇÃO

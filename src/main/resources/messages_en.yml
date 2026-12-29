@@ -40,15 +40,8 @@ world-disabled: "&cVote2Sleep disabled for world &e{world}&c!"
 already-enabled: "&cVote2Sleep is already enabled in this world!"
 already-disabled: "&cVote2Sleep is already disabled in this world!"
 reload-success: "&aVote2Sleep configuration reloaded successfully!"
-statistics-cleared: "&aStatistics have been cleared!"
-world-enabled-notice: "&aVote2Sleep is enabled in this world! Use /sleep to vote."
-world-disabled-notice: "&cVote2Sleep is disabled in this world."
 votes-cancelled-by-admin: "&c{admin} &ehas cancelled all sleep votes!"
 weather-cleared-votes-cancelled: "&eWeather has cleared! Sleep votes have been cancelled."
-
-# Effect messages
-lightning-disabled: "&eLightning effects have been disabled for achievement reasons."
-effects-disabled: "&eVisual effects have been disabled in configuration."
 
 # ===================================
 # DISPLAY MESSAGES
@@ -104,7 +97,6 @@ status:
   you-voted: "&7You Voted: {status}"
   can-sleep: "&7Can Sleep: {status}"
   progress: "&7Progress: &e{progress}%"
-  time-remaining: "&7Time Remaining: &e{time} seconds"
 
 # Status values
 status-yes: "&aYes"
@@ -119,7 +111,6 @@ stats:
   platform: "&7Platform: &e{platform}"
   enabled-worlds: "&7Enabled Worlds: &e{count}"
   server-tps: "&7Server TPS: &e{tps}"
-  total-skips: "&7Total Night Skips: &e{skips}"
   database-status: "&7Database: {status}"
 
 # ===================================
@@ -135,12 +126,10 @@ stats:
 # {admin} - Admin name
 # {status} - Yes/No status
 # {progress} - Progress percentage
-# {time} - Time remaining
 # {version} - Plugin version
 # {platform} - Server platform
 # {count} - Number count
 # {tps} - Server TPS
-# {skips} - Number of skips
 
 # ===================================
 # UPDATE NOTES

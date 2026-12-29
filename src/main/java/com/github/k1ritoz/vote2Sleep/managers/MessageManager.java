@@ -12,10 +12,19 @@ import org.bukkit.entity.Player;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.Reader;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 public class MessageManager {
+
+    public static final List<String> BUNDLED_LANGUAGES = List.of("en", "pt_br", "de", "es", "fr", "pl");
 
     private final Vote2Sleep plugin;
     private FileConfiguration messages;
@@ -29,26 +38,52 @@ public class MessageManager {
         this.autoUpdater = new AutoConfigUpdater(plugin);
     }
 
-    public void loadMessages() {
-        // Get language from config
-        this.currentLanguage = plugin.getConfigManager().getLanguage();
+    public static String normalizeLanguageCode(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return "en";
+        }
+        return raw.trim().toLowerCase(Locale.ROOT).replace('-', '_');
+    }
 
-        // Ensure messages file exists
+    public List<String> getAvailableLanguages() {
+        Set<String> languages = new LinkedHashSet<>(BUNDLED_LANGUAGES);
+        File dataFolder = plugin.getDataFolder();
+        if (dataFolder != null && dataFolder.isDirectory()) {
+            File[] files = dataFolder.listFiles((dir, name) -> name.startsWith("messages_") && name.endsWith(".yml"));
+            if (files != null) {
+                for (File file : files) {
+                    String code = file.getName()
+                            .substring("messages_".length(), file.getName().length() - ".yml".length());
+                    if (code.matches("[a-z0-9_]+")) {
+                        languages.add(code);
+                    }
+                }
+            }
+        }
+        return new ArrayList<>(languages);
+    }
+
+    public void loadMessages() {
+        this.currentLanguage = normalizeLanguageCode(plugin.getConfigManager().getLanguage());
+
         ensureMessagesFile();
 
-        // Load messages
-        this.messages = YamlConfiguration.loadConfiguration(messagesFile);
-        setDefaults();
-
-        // Automatically update messages if needed (preserves comments and structure)
+        // Update BEFORE populating fallback defaults so AutoConfigUpdater handles migrations & dead-key removal cleanly
         autoUpdater.updateMessagesIfNeeded(currentLanguage);
 
-        // Reload after update
-        this.messages = YamlConfiguration.loadConfiguration(messagesFile);
+        this.messages = loadUtf8Yaml(messagesFile);
+        setDefaults();
 
         this.prefix = getRawMessage("prefix");
-
         plugin.getLogger().info("Loaded messages for language: " + currentLanguage);
+    }
+
+    private FileConfiguration loadUtf8Yaml(File file) {
+        try (Reader reader = Files.newBufferedReader(file.toPath(), StandardCharsets.UTF_8)) {
+            return YamlConfiguration.loadConfiguration(reader);
+        } catch (IOException e) {
+            return YamlConfiguration.loadConfiguration(file);
+        }
     }
 
     private void ensureMessagesFile() {
@@ -56,25 +91,27 @@ public class MessageManager {
         this.messagesFile = new File(plugin.getDataFolder(), fileName);
 
         if (!messagesFile.exists()) {
-            // Try to copy from resources
             try {
-                InputStream resourceStream = plugin.getResource(fileName);
-                if (resourceStream != null) {
-                    Files.copy(resourceStream, messagesFile.toPath());
-                    plugin.getLogger().info("Created " + fileName + " from template");
-                } else {
-                    // Fallback to English if language file doesn't exist
-                    plugin.getLogger().warning("Language file " + fileName + " not found, falling back to English");
-                    this.currentLanguage = "en";
-                    fileName = "messages_en.yml";
-                    this.messagesFile = new File(plugin.getDataFolder(), fileName);
+                try (InputStream resourceStream = plugin.getResource(fileName)) {
+                    if (resourceStream != null) {
+                        Files.createDirectories(plugin.getDataFolder().toPath());
+                        Files.copy(resourceStream, messagesFile.toPath());
+                        plugin.getLogger().info("Created " + fileName + " from template");
+                        return;
+                    }
+                }
 
-                    if (!messagesFile.exists()) {
-                        resourceStream = plugin.getResource(fileName);
-                        if (resourceStream != null) {
-                            Files.copy(resourceStream, messagesFile.toPath());
+                plugin.getLogger().warning("Language file " + fileName + " not found, falling back to English");
+                this.currentLanguage = "en";
+                fileName = "messages_en.yml";
+                this.messagesFile = new File(plugin.getDataFolder(), fileName);
+
+                if (!messagesFile.exists()) {
+                    try (InputStream enStream = plugin.getResource(fileName)) {
+                        if (enStream != null) {
+                            Files.createDirectories(plugin.getDataFolder().toPath());
+                            Files.copy(enStream, messagesFile.toPath());
                         } else {
-                            // Create default file if English also doesn't exist
                             createDefaultMessagesFile();
                         }
                     }
@@ -88,12 +125,13 @@ public class MessageManager {
 
     private void createDefaultMessagesFile() {
         try {
+            Files.createDirectories(plugin.getDataFolder().toPath());
             if (!messagesFile.exists() && !messagesFile.createNewFile()) {
                 plugin.getLogger().warning("Default messages file was not created because it already exists");
             }
-            this.messages = YamlConfiguration.loadConfiguration(messagesFile);
+            this.messages = loadUtf8Yaml(messagesFile);
             setDefaultMessages();
-            messages.save(messagesFile);
+            saveMessages();
             plugin.getLogger().info("Created default messages file");
         } catch (IOException e) {
             plugin.getLogger().severe("Could not create default messages file: " + e.getMessage());
@@ -108,7 +146,6 @@ public class MessageManager {
     }
 
     private void setDefaultMessages() {
-        // Default messages (English) - only set if they don't exist
         if (!messages.contains("prefix")) messages.set("prefix", "&8[&bVote2Sleep&8] &r");
         if (!messages.contains("world-not-enabled")) messages.set("world-not-enabled", "&cVote2Sleep is not enabled in this world!");
         if (!messages.contains("player-exempt")) messages.set("player-exempt", "&cYou are exempt from sleep voting!");
@@ -121,8 +158,9 @@ public class MessageManager {
         if (!messages.contains("vote-cast")) messages.set("vote-cast", "&a{current}&7/&a{required} &7players voted for sleep! &8(&c{remaining} &7remaining)");
         if (!messages.contains("vote-cast-hover")) messages.set("vote-cast-hover", "&aClick to vote for sleep (&e/sleep&a)");
         if (!messages.contains("skip-countdown")) messages.set("skip-countdown", "&eNight will be skipped in &a{seconds} &eseconds...");
+        if (!messages.contains("storm-skip-countdown")) messages.set("storm-skip-countdown", "&eStorm will be cleared in &a{seconds} &eseconds...");
         if (!messages.contains("vote-timeout")) messages.set("vote-timeout", "&cSleep vote has timed out!");
-        if (!messages.contains("night-skipped")) messages.set("night-skipped", "&aThe night has been skipped! Sweet dreams! &f✨");
+        if (!messages.contains("night-skipped")) messages.set("night-skipped", "&aThe night has been skipped! Good morning, sunshine! &f✨");
         if (!messages.contains("storm-skipped")) messages.set("storm-skipped", "&aThe storm has been cleared! The sun is shining again! &e☀");
         if (!messages.contains("boss-bar-title")) messages.set("boss-bar-title", "Sleep Vote: {current}/{required}");
         if (!messages.contains("world-enabled")) messages.set("world-enabled", "&aVote2Sleep enabled for world &e{world}&a!");
@@ -130,17 +168,11 @@ public class MessageManager {
         if (!messages.contains("already-enabled")) messages.set("already-enabled", "&cVote2Sleep is already enabled in this world!");
         if (!messages.contains("already-disabled")) messages.set("already-disabled", "&cVote2Sleep is already disabled in this world!");
         if (!messages.contains("no-permission")) messages.set("no-permission", "&cYou don't have permission to use this command!");
+        if (!messages.contains("bed-interaction-disabled")) messages.set("bed-interaction-disabled", "&cBed interaction is disabled! Use /sleep instead to vote.");
         if (!messages.contains("reload-success")) messages.set("reload-success", "&aVote2Sleep configuration reloaded successfully!");
-        if (!messages.contains("statistics-cleared")) messages.set("statistics-cleared", "&aStatistics have been cleared!");
-        if (!messages.contains("votes-cancelled-by-admin")) messages.set("votes-cancelled-by-admin", "&cSleep votes have been cancelled by {admin}!");
-        if (!messages.contains("force-skip-by-admin")) messages.set("force-skip-by-admin", "&eNight has been force-skipped by {admin}!");
-        if (!messages.contains("weather-cleared-votes-cancelled")) messages.set("weather-cleared-votes-cancelled", "&cSleep votes cancelled because the weather cleared!");
-        if (!messages.contains("world-enabled-notice")) messages.set("world-enabled-notice", "&aVote2Sleep is enabled in this world! Use /sleep to vote.");
-        if (!messages.contains("world-disabled-notice")) messages.set("world-disabled-notice", "&cVote2Sleep is disabled in this world.");
-
-        // Effects messages
-        if (!messages.contains("lightning-disabled")) messages.set("lightning-disabled", "&eLightning effects have been disabled for achievement reasons.");
-        if (!messages.contains("effects-disabled")) messages.set("effects-disabled", "&eVisual effects have been disabled in configuration.");
+        if (!messages.contains("votes-cancelled-by-admin")) messages.set("votes-cancelled-by-admin", "&c{admin} &ehas cancelled all sleep votes!");
+        if (!messages.contains("force-skip-by-admin")) messages.set("force-skip-by-admin", "&e{admin} &ahas forced the night to be skipped!");
+        if (!messages.contains("weather-cleared-votes-cancelled")) messages.set("weather-cleared-votes-cancelled", "&eWeather has cleared! Sleep votes have been cancelled.");
 
         // Status messages
         if (!messages.contains("status.header")) messages.set("status.header", "&b&l=== Vote2Sleep Status ===");
@@ -148,8 +180,7 @@ public class MessageManager {
         if (!messages.contains("status.current-votes")) messages.set("status.current-votes", "&7Current Votes: &a{current}&7/&a{required}");
         if (!messages.contains("status.you-voted")) messages.set("status.you-voted", "&7You Voted: {status}");
         if (!messages.contains("status.can-sleep")) messages.set("status.can-sleep", "&7Can Sleep: {status}");
-        if (!messages.contains("status.progress")) messages.set("status.progress", "&7Progress: &a{progress}%");
-        if (!messages.contains("status.time-remaining")) messages.set("status.time-remaining", "&7Time Remaining: &e{time} seconds");
+        if (!messages.contains("status.progress")) messages.set("status.progress", "&7Progress: &e{progress}%");
         if (!messages.contains("status-yes")) messages.set("status-yes", "&aYes");
         if (!messages.contains("status-no")) messages.set("status-no", "&cNo");
 
@@ -157,10 +188,9 @@ public class MessageManager {
         if (!messages.contains("stats.header")) messages.set("stats.header", "&b&l=== Vote2Sleep Statistics ===");
         if (!messages.contains("stats.plugin-version")) messages.set("stats.plugin-version", "&7Plugin Version: &e{version}");
         if (!messages.contains("stats.platform")) messages.set("stats.platform", "&7Platform: &e{platform}");
-        if (!messages.contains("stats.enabled-worlds")) messages.set("stats.enabled-worlds", "&7Enabled Worlds: &a{count}");
-        if (!messages.contains("stats.server-tps")) messages.set("stats.server-tps", "&7Server TPS: &a{tps}");
+        if (!messages.contains("stats.enabled-worlds")) messages.set("stats.enabled-worlds", "&7Enabled Worlds: &e{count}");
+        if (!messages.contains("stats.server-tps")) messages.set("stats.server-tps", "&7Server TPS: &e{tps}");
         if (!messages.contains("stats.database-status")) messages.set("stats.database-status", "&7Database: {status}");
-        if (!messages.contains("stats.total-skips")) messages.set("stats.total-skips", "&7Total Night Skips: &e{skips}");
 
         // Command help
         if (!messages.contains("help.header")) messages.set("help.header", "&b&l=== Vote2Sleep Help ===");
@@ -176,12 +206,12 @@ public class MessageManager {
         if (!messages.contains("help.debug")) messages.set("help.debug", "&e/sleep debug [player] &7- Inspect AFK/NPC/vanish & vote diagnostics");
         if (!messages.contains("help.help")) messages.set("help.help", "&e/sleep help &7- Show this help message");
 
-        // Action bar messages
+        // Action bar & Title messages
         if (!messages.contains("vote-cast-actionbar")) messages.set("vote-cast-actionbar", "&a{player} &7voted for sleep! &8(&a{current}&7/&a{required}&8)");
-
-        // Title messages
         if (!messages.contains("skip-title")) messages.set("skip-title", "&a&lNight Skipped!");
-        if (!messages.contains("skip-subtitle")) messages.set("skip-subtitle", "&eSleep tight! &f✨");
+        if (!messages.contains("skip-subtitle")) messages.set("skip-subtitle", "&eGood morning, sunshine! &f✨");
+        if (!messages.contains("storm-skip-title")) messages.set("storm-skip-title", "&a&lStorm Cleared!");
+        if (!messages.contains("storm-skip-subtitle")) messages.set("storm-skip-subtitle", "&eThe sun is shining again! &e☀");
     }
 
     public String getRawMessage(String key) {
@@ -300,7 +330,7 @@ public class MessageManager {
 
     private void saveMessages() {
         try {
-            messages.save(messagesFile);
+            Files.writeString(messagesFile.toPath(), messages.saveToString(), StandardCharsets.UTF_8);
         } catch (IOException e) {
             plugin.getLogger().severe("Could not save messages file: " + e.getMessage());
         }
@@ -314,60 +344,44 @@ public class MessageManager {
         return currentLanguage;
     }
 
-    /**
-     * Change language at runtime
-     */
-    public boolean changeLanguage(String newLanguage) {
+    public boolean changeLanguage(String rawLanguage) {
+        String newLanguage = normalizeLanguageCode(rawLanguage);
+        if (!newLanguage.matches("[a-z0-9_]+")) {
+            return false;
+        }
+
         String oldLanguage = this.currentLanguage;
         this.currentLanguage = newLanguage;
 
         try {
-            // Force reload of messages file
             String fileName = "messages_" + newLanguage + ".yml";
             File newMessagesFile = new File(plugin.getDataFolder(), fileName);
 
-            // Check if the new language file exists
             if (!newMessagesFile.exists()) {
-                // Try to copy from resources
-                try {
-                    InputStream resourceStream = plugin.getResource(fileName);
+                try (InputStream resourceStream = plugin.getResource(fileName)) {
                     if (resourceStream != null) {
+                        Files.createDirectories(plugin.getDataFolder().toPath());
                         Files.copy(resourceStream, newMessagesFile.toPath());
                         plugin.getLogger().info("Created " + fileName + " from template");
                     } else {
                         plugin.getLogger().warning("Language file " + fileName + " not found in resources");
-                        // Revert language
                         this.currentLanguage = oldLanguage;
                         return false;
                     }
-                } catch (IOException e) {
-                    plugin.getLogger().warning("Failed to create language file: " + e.getMessage());
-                    this.currentLanguage = oldLanguage;
-                    return false;
                 }
             }
 
-            // Update the messages file reference
             this.messagesFile = newMessagesFile;
-
-            // Reload messages from the new file
-            this.messages = YamlConfiguration.loadConfiguration(messagesFile);
-            setDefaults();
-
-            // Auto-update messages for the new language
             autoUpdater.updateMessagesIfNeeded(newLanguage);
-            this.messages = YamlConfiguration.loadConfiguration(messagesFile);
-
+            this.messages = loadUtf8Yaml(messagesFile);
+            setDefaults();
             this.prefix = getRawMessage("prefix");
 
             plugin.getLogger().info("Changed language from " + oldLanguage + " to " + newLanguage);
             return true;
-
         } catch (Exception e) {
             plugin.getLogger().warning("Failed to change language to " + newLanguage + ", reverting to " + oldLanguage + ": " + e.getMessage());
             this.currentLanguage = oldLanguage;
-
-            // Reload the old language
             try {
                 loadMessages();
             } catch (Exception revertError) {
