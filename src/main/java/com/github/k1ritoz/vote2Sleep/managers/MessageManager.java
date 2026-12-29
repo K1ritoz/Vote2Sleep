@@ -2,8 +2,9 @@ package com.github.k1ritoz.vote2Sleep.managers;
 
 import com.github.k1ritoz.vote2Sleep.Vote2Sleep;
 import com.github.k1ritoz.vote2Sleep.config.AutoConfigUpdater;
-import org.bukkit.ChatColor;
+import com.github.k1ritoz.vote2Sleep.utils.TextMessenger;
 import org.bukkit.World;
+import org.bukkit.command.CommandSender;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
@@ -45,7 +46,7 @@ public class MessageManager {
         // Reload after update
         this.messages = YamlConfiguration.loadConfiguration(messagesFile);
 
-        this.prefix = getMessage("prefix");
+        this.prefix = getRawMessage("prefix");
 
         plugin.getLogger().info("Loaded messages for language: " + currentLanguage);
     }
@@ -114,6 +115,7 @@ public class MessageManager {
         if (!messages.contains("player-afk")) messages.set("player-afk", "&cYou are marked as AFK and are excluded from sleep voting!");
         if (!messages.contains("cannot-sleep-now")) messages.set("cannot-sleep-now", "&cYou can only vote for sleep during night or storms!");
         if (!messages.contains("already-voted")) messages.set("already-voted", "&cYou have already voted for sleep!");
+        if (!messages.contains("vote-cooldown")) messages.set("vote-cooldown", "&cYou can vote again in &e{seconds} &cseconds!");
         if (!messages.contains("vote-removed")) messages.set("vote-removed", "&aYour sleep vote has been removed!");
         if (!messages.contains("vote-cast")) messages.set("vote-cast", "&a{current}&7/&a{required} &7players voted for sleep! &8(&c{remaining} &7remaining)");
         if (!messages.contains("skip-countdown")) messages.set("skip-countdown", "&eNight will be skipped in &a{seconds} &eseconds...");
@@ -178,28 +180,31 @@ public class MessageManager {
         if (!messages.contains("skip-subtitle")) messages.set("skip-subtitle", "&eSleep tight! &f✨");
     }
 
-    @SuppressWarnings("deprecation")
-    public String getMessage(String key) {
-        String message = messages.getString(key, key);
-        return ChatColor.translateAlternateColorCodes('&', message);
+    public String getRawMessage(String key) {
+        return messages.getString(key, key);
     }
 
-    public String getMessage(String key, Map<String, String> placeholders) {
-        String message = getMessage(key);
-
-        // Replace custom placeholders first
+    public String getRawMessage(String key, Map<String, String> placeholders) {
+        String message = getRawMessage(key);
         if (placeholders != null) {
             for (Map.Entry<String, String> entry : placeholders.entrySet()) {
                 message = message.replace("{" + entry.getKey() + "}", entry.getValue());
             }
         }
-
         return message;
+    }
+
+    public String getMessage(String key) {
+        return TextMessenger.formatLegacy(getRawMessage(key));
+    }
+
+    public String getMessage(String key, Map<String, String> placeholders) {
+        return TextMessenger.formatLegacy(getRawMessage(key, placeholders));
     }
 
     public String processPlaceholders(Player player, String message) {
         // Process PlaceholderAPI placeholders if available
-        if (plugin.getHooksManager().isPlaceholderAPIHooked()) {
+        if (plugin.getHooksManager() != null && plugin.getHooksManager().isPlaceholderAPIHooked()) {
             try {
                 // Use reflection to avoid hard dependency
                 Class<?> placeholderAPIClass = Class.forName("me.clip.placeholderapi.PlaceholderAPI");
@@ -215,50 +220,53 @@ public class MessageManager {
         return message;
     }
 
-    public void sendMessage(Player player, String key) {
-        String message = getMessage(key);
-        if (!message.isEmpty() && !message.equals(key)) {
-            message = processPlaceholders(player, message);
-            player.sendMessage(prefix + message);
+    public void sendMessage(CommandSender sender, String key) {
+        sendMessage(sender, key, null);
+    }
+
+    public void sendMessage(CommandSender sender, String key, Map<String, String> placeholders) {
+        String raw = getRawMessage(key, placeholders);
+        if (!raw.isEmpty() && !raw.equals(key)) {
+            if (sender instanceof Player player) {
+                raw = processPlaceholders(player, raw);
+            }
+            TextMessenger.sendMessage(sender, prefix + raw);
         }
+    }
+
+    public void sendMessage(Player player, String key) {
+        sendMessage((CommandSender) player, key, null);
     }
 
     public void sendMessage(Player player, String key, Map<String, String> placeholders) {
-        String message = getMessage(key, placeholders);
-        if (!message.isEmpty() && !message.equals(key)) {
-            message = processPlaceholders(player, message);
-            player.sendMessage(prefix + message);
-        }
+        sendMessage((CommandSender) player, key, placeholders);
     }
 
     public void sendWorldMessage(World world, String key) {
-        String message = getMessage(key);
-        if (!message.isEmpty() && !message.equals(key)) {
-            for (Player player : world.getPlayers()) {
-                String processedMessage = processPlaceholders(player, message);
-                player.sendMessage(prefix + processedMessage);
-            }
-        }
+        sendWorldMessage(world, key, null);
     }
 
     public void sendWorldMessage(World world, String key, Map<String, String> placeholders) {
-        String message = getMessage(key, placeholders);
-        if (!message.isEmpty() && !message.equals(key)) {
+        String raw = getRawMessage(key, placeholders);
+        if (!raw.isEmpty() && !raw.equals(key)) {
             for (Player player : world.getPlayers()) {
-                String processedMessage = processPlaceholders(player, message);
-                player.sendMessage(prefix + processedMessage);
+                if (plugin.getHooksManager() != null && plugin.getHooksManager().isNpc(player)) {
+                    continue;
+                }
+                String processedMessage = processPlaceholders(player, raw);
+                TextMessenger.sendMessage(player, prefix + processedMessage);
             }
         }
     }
 
     public String getBossBarTitle(int current, int required) {
-        String title = getMessage("boss-bar-title", Map.of(
+        String title = getRawMessage("boss-bar-title", Map.of(
                 "current", String.valueOf(current),
                 "required", String.valueOf(required)
         ));
 
         // For boss bars, we can't easily process per-player placeholders, so use a generic approach
-        if (plugin.getHooksManager().isPlaceholderAPIHooked()) {
+        if (plugin.getHooksManager() != null && plugin.getHooksManager().isPlaceholderAPIHooked()) {
             try {
                 // Use reflection to avoid hard dependency and use null player for global placeholders only
                 Class<?> placeholderAPIClass = Class.forName("me.clip.placeholderapi.PlaceholderAPI");
@@ -272,26 +280,27 @@ public class MessageManager {
             }
         }
 
-        return title;
+        return TextMessenger.formatLegacy(title);
     }
 
-    @SuppressWarnings("deprecation")
     public void sendActionBar(Player player, String key, Map<String, String> placeholders) {
         if (!plugin.getConfigManager().isActionBarEnabled()) return;
 
-        String message = getMessage(key, placeholders);
-        if (!message.isEmpty() && !message.equals(key)) {
-            // Process PlaceholderAPI placeholders first
-            message = processPlaceholders(player, message);
-
-            try {
-                player.spigot().sendMessage(net.md_5.bungee.api.ChatMessageType.ACTION_BAR,
-                        new net.md_5.bungee.api.chat.TextComponent(message));
-            } catch (Exception e) {
-                // Fallback to chat message if action bar is not supported
-                player.sendMessage(message);
-            }
+        String raw = getRawMessage(key, placeholders);
+        if (!raw.isEmpty() && !raw.equals(key)) {
+            raw = processPlaceholders(player, raw);
+            TextMessenger.sendActionBar(player, raw);
         }
+    }
+
+    public void sendTitle(Player player, String titleKey, String subtitleKey, int fadeInTicks, int stayTicks, int fadeOutTicks) {
+        String title = processPlaceholders(player, getRawMessage(titleKey));
+        String subtitle = processPlaceholders(player, getRawMessage(subtitleKey));
+        TextMessenger.sendTitle(player, title, subtitle, fadeInTicks, stayTicks, fadeOutTicks);
+    }
+
+    public void sendRawMessage(CommandSender sender, String message) {
+        TextMessenger.sendMessage(sender, message);
     }
 
     private void saveMessages() {
@@ -354,7 +363,7 @@ public class MessageManager {
             autoUpdater.updateMessagesIfNeeded(newLanguage);
             this.messages = YamlConfiguration.loadConfiguration(messagesFile);
 
-            this.prefix = getMessage("prefix");
+            this.prefix = getRawMessage("prefix");
 
             plugin.getLogger().info("Changed language from " + oldLanguage + " to " + newLanguage);
             return true;

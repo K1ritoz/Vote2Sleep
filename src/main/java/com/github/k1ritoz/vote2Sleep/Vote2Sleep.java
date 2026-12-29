@@ -210,6 +210,7 @@ public final class Vote2Sleep extends JavaPlugin {
             getServer().getPluginManager().registerEvents(new WorldEventListener(this), this);
             getServer().getPluginManager().registerEvents(new WeatherChangeListener(this), this);
             getServer().getPluginManager().registerEvents(new AfkActivityListener(this), this);
+            getServer().getPluginManager().registerEvents(new PluginHookListener(this), this);
 
             getLogger().info("Event listeners registered successfully");
 
@@ -231,6 +232,11 @@ public final class Vote2Sleep extends JavaPlugin {
             // Reload messages
             if (messageManager != null) {
                 messageManager.reload();
+            }
+
+            // Reload database connection
+            if (databaseManager != null) {
+                databaseManager.reload();
             }
 
             // Reinitialize hooks

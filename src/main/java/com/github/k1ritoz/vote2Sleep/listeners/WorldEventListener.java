@@ -31,8 +31,11 @@ public class WorldEventListener implements Listener {
     public void onWorldUnload(WorldUnloadEvent event) {
         World world = event.getWorld();
 
-        // Clear any pending votes and tasks for this world
+        // Clear any pending votes, animations, and tasks for this world
         plugin.getVoteManager().clearVotes(world);
+        if (plugin.getDawnAnimationManager() != null) {
+            plugin.getDawnAnimationManager().stopDawnAnimation(world);
+        }
 
         plugin.getLogger().info("World unloaded: " + WorldIdentity.key(world));
     }

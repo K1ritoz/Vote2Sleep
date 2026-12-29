@@ -10,9 +10,11 @@ import org.bukkit.plugin.Plugin;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
@@ -39,6 +41,9 @@ public class HooksManager {
 
     private volatile boolean placeholderAPIHooked = false;
     private volatile Vote2SleepPlaceholders placeholderExpansion = null;
+    private volatile boolean citizensHooked = false;
+    private volatile Method citizensGetNpcRegistryMethod = null;
+    private volatile Method citizensIsNpcMethod = null;
 
     public HooksManager(Vote2Sleep plugin) {
         this.plugin = plugin;
@@ -46,10 +51,86 @@ public class HooksManager {
 
     public void initializeHooks() {
         initializePlaceholderAPI();
+        initializeNpcHooks();
         initializeAfkHooks();
 
         plugin.getLogger().info("Hooks initialized - PlaceholderAPI: " + placeholderAPIHooked +
+                ", Citizens: " + citizensHooked +
                 ", AFK hooks: " + getAfkHookNames());
+    }
+
+    private void initializeNpcHooks() {
+        citizensHooked = false;
+        citizensGetNpcRegistryMethod = null;
+        citizensIsNpcMethod = null;
+
+        if (!plugin.getConfigManager().shouldIgnoreNpcs()) {
+            return;
+        }
+
+        Plugin citizens = getEnabledPlugin("Citizens");
+        if (citizens == null) {
+            return;
+        }
+
+        try {
+            Class<?> citizensApiClass = Class.forName("net.citizensnpcs.api.CitizensAPI");
+            Method getRegistry = citizensApiClass.getMethod("getNPCRegistry");
+            Class<?> npcRegistryClass = Class.forName("net.citizensnpcs.api.npc.NPCRegistry");
+            Method isNpc = npcRegistryClass.getMethod("isNPC", org.bukkit.entity.Entity.class);
+            this.citizensGetNpcRegistryMethod = getRegistry;
+            this.citizensIsNpcMethod = isNpc;
+            this.citizensHooked = true;
+            plugin.getLogger().info("Citizens NPC hook enabled");
+        } catch (ReflectiveOperationException e) {
+            if (plugin.getConfigManager().isDebugMode()) {
+                plugin.getLogger().warning("Could not hook into Citizens API, falling back to NPC metadata: " + e.getMessage());
+            }
+        }
+    }
+
+    public boolean isNpc(Player player) {
+        if (player == null || !plugin.getConfigManager().shouldIgnoreNpcs()) {
+            return false;
+        }
+
+        if (player.hasMetadata("NPC")) {
+            return true;
+        }
+
+        if (citizensHooked && citizensGetNpcRegistryMethod != null && citizensIsNpcMethod != null) {
+            try {
+                Object registry = citizensGetNpcRegistryMethod.invoke(null);
+                if (registry != null && Boolean.TRUE.equals(citizensIsNpcMethod.invoke(registry, player))) {
+                    return true;
+                }
+            } catch (ReflectiveOperationException e) {
+                if (plugin.getConfigManager().isDebugMode()) {
+                    plugin.getLogger().warning("Citizens NPC check failed for " + player.getName() + ": " + e.getMessage());
+                }
+            }
+        }
+
+        return false;
+    }
+
+    public void handlePluginEnable(String pluginName) {
+        if (pluginName == null || pluginName.equalsIgnoreCase(plugin.getName())) {
+            return;
+        }
+
+        Set<String> watched = new HashSet<>(Set.of("PlaceholderAPI", "Essentials", "CMI", "Citizens", "FancyNpcs", "ZNPCsPlus"));
+        for (String genericName : plugin.getConfigManager().getGenericAfkPluginNames()) {
+            if (genericName != null && !genericName.isBlank()) {
+                watched.add(genericName);
+            }
+        }
+
+        boolean matched = watched.stream().anyMatch(name -> name.equalsIgnoreCase(pluginName));
+        if (matched) {
+            plugin.getLogger().info("Detected late-loading plugin '" + pluginName + "', reinitializing hooks...");
+            reinitializeHooks();
+        }
     }
 
     private void initializePlaceholderAPI() {
@@ -161,13 +242,16 @@ public class HooksManager {
 
         placeholderAPIHooked = false;
         placeholderExpansion = null;
+        citizensHooked = false;
+        citizensGetNpcRegistryMethod = null;
+        citizensIsNpcMethod = null;
         afkHooks.clear();
 
         initializeHooks();
     }
 
     public boolean isPlayerAfk(Player player) {
-        if (!plugin.getConfigManager().isAfkDetectionEnabled()) {
+        if (player == null || isNpc(player) || !plugin.getConfigManager().isAfkDetectionEnabled()) {
             return false;
         }
 
@@ -206,7 +290,7 @@ public class HooksManager {
     public int getAfkPlayerCount(Iterable<Player> players) {
         int count = 0;
         for (Player player : players) {
-            if (isPlayerAfk(player)) {
+            if (!isNpc(player) && isPlayerAfk(player)) {
                 count++;
             }
         }
@@ -349,6 +433,9 @@ public class HooksManager {
      */
     public void cleanup() {
         unregisterPlaceholderExpansion();
+        citizensHooked = false;
+        citizensGetNpcRegistryMethod = null;
+        citizensIsNpcMethod = null;
         afkHooks.clear();
         lastActivityByPlayer.clear();
     }
@@ -420,7 +507,12 @@ public class HooksManager {
                 user = invokeMethod(playerManager, "getUser", String.class, player.getName());
             }
 
-            return readAfkFlag(user);
+            Optional<Boolean> status = readAfkFlag(user);
+            if (plugin.getConfigManager().isDebugMode()) {
+                plugin.getLogger().info("CMI AFK check for " + player.getName() +
+                        ": userFound=" + (user != null) + ", status=" + status.orElse(null));
+            }
+            return status;
         }
 
         private Object getCmiInstance() {

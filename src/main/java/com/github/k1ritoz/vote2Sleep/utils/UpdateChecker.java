@@ -39,13 +39,13 @@ public class UpdateChecker {
         // Cancel existing task if running
         stopPeriodicChecking();
 
-        // Run initial check immediately, then every 24 hours
+        // Perform periodic checks every 24 hours (initial check is triggered by checkForUpdates())
         updateCheckTask = plugin.getPlatformAdapter().runTaskTimer(() -> {
             // Run the actual check in async to avoid blocking main thread
             plugin.getPlatformAdapter().runTaskAsync(() -> {
                 checkForUpdatesInternal(false); // false = periodic check (silent if no updates)
             });
-        }, 20L, CHECK_INTERVAL); // Start after 1 second, then every 24 hours
+        }, CHECK_INTERVAL, CHECK_INTERVAL);
 
         if (plugin.getConfigManager().isDebugMode()) {
             plugin.getLogger().info("Started periodic update checking (every 24 hours)");

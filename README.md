@@ -47,12 +47,15 @@ This branch targets Minecraft `26.1+`. Older Minecraft `1.21.x` builds should be
 - Configurable vote percentage, minimum players, and maximum players
 - Per-world enablement and per-world vote percentage
 - BossBar, action bar, titles, sounds, and particle effects
-- Optional dawn animation for night skips
-- AFK players can be excluded from vote requirements
+- Optional smooth tick-by-tick dawn animation with configurable easing (uses `setFullTime`, never alters crop growth or day count)
+- AFK players and NPCs (Citizens, FancyNpcs, ZNPCsPlus, `NPC` metadata) excluded from vote requirements
+- Anti-spam vote cooldown and safe countdown handling
+- MiniMessage + legacy `&` / `&#RRGGBB` formatting (with Spigot fallback)
 - PlaceholderAPI expansion
-- SQLite statistics storage
+- Lightweight JAR (SQLite loaded via server `libraries:` instead of shaded)
+- Async SQLite statistics storage
 - Auto-updating config and messages with backups only when needed
-- Folia-aware scheduling for world, player, async, and region-specific work
+- Folia-aware scheduling for world, player, async, and location-specific work
 
 ## 🚀 Installation
 
@@ -119,6 +122,7 @@ settings:
   maximum-players: -1
   skip-delay-seconds: 3
   vote-timeout-seconds: 60
+  vote-cooldown-seconds: 10
   allow-storm-skip: true
   allow-night-skip: true
   reset-statistics: true
@@ -174,7 +178,7 @@ afk-detection:
       - "AdvancedAFK"
       - "AntiAFKPlus"
     metadata: true
-    sleeping-ignored: true
+    sleeping-ignored: false
   internal:
     enabled: true
     timeout-seconds: 300
@@ -193,12 +197,15 @@ Supported AFK sources:
 
 ### 🌅 Dawn animation
 
+The dawn animation runs smoothly every server tick using monotonic `world.setFullTime(...)`, preserving the day counter and never affecting crop growth, furnaces, or random tick speed.
+
 ```yaml
 animation:
   dawn:
     enabled: false
     duration-seconds: 3
-    animation-steps: 32
+    target-time: 1000
+    easing: "EASE_IN_OUT"  # EASE_IN_OUT, EASE_IN, EASE_OUT, LINEAR
     title:
       enabled: true
     boss-bar:
@@ -237,7 +244,7 @@ Messages are stored in language-specific files:
 - `messages_en.yml`
 - `messages_pt_br.yml`
 
-Messages support Minecraft color codes using `&` and custom placeholders such as `{current}`, `{required}`, `{remaining}`, `{world}`, and `{player}` where supported by the message.
+Messages support Minecraft legacy color codes (`&a`, `&#RRGGBB`) as well as MiniMessage tags (on Paper, Purpur, and Folia), plus custom placeholders such as `{current}`, `{required}`, `{remaining}`, `{world}`, and `{player}` where supported by the message.
 
 ## 📊 PlaceholderAPI
 

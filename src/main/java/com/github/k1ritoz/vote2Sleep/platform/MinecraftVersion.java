@@ -17,7 +17,11 @@ final class MinecraftVersion {
     }
 
     static boolean isSupported() {
-        int[] current = getCurrentVersion();
+        return isSupportedVersion(getCurrentVersionString());
+    }
+
+    static boolean isSupportedVersion(String version) {
+        int[] current = parseVersion(version);
 
         if (current[0] != REQUIRED_MAJOR) {
             return current[0] > REQUIRED_MAJOR;
@@ -28,13 +32,20 @@ final class MinecraftVersion {
         return current[2] >= REQUIRED_PATCH;
     }
 
-    private static int[] getCurrentVersion() {
+    private static String getCurrentVersionString() {
         String version = getMinecraftVersion();
         if (version == null || version.isBlank()) {
             version = Bukkit.getBukkitVersion().split("-")[0];
         }
+        return version;
+    }
 
-        Matcher matcher = VERSION_PATTERN.matcher(version);
+    private static int[] parseVersion(String version) {
+        if (version == null || version.isBlank()) {
+            return new int[]{0, 0, 0};
+        }
+
+        Matcher matcher = VERSION_PATTERN.matcher(version.trim());
         if (!matcher.matches()) {
             return new int[]{0, 0, 0};
         }

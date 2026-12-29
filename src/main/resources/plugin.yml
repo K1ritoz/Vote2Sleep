@@ -3,11 +3,13 @@ version: '${version}'
 main: com.github.k1ritoz.vote2Sleep.Vote2Sleep
 api-version: '26.1'
 folia-supported: true
-load: STARTUP
+load: POSTWORLD
 authors: [ K1ritoz ]
 website: https://github.com/K1ritoz/Vote2Sleep
 description: A modern sleep voting plugin for Minecraft servers
-softdepend: [ PlaceholderAPI, Essentials, CMI, AFKPlus, AdvancedAFK, AntiAFKPlus ]
+softdepend: [ PlaceholderAPI, Essentials, CMI, AFKPlus, AdvancedAFK, AntiAFKPlus, Citizens, FancyNpcs, ZNPCsPlus ]
+libraries:
+  - org.xerial:sqlite-jdbc:3.49.1.0
 
 # Commands
 commands:

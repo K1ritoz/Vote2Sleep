@@ -138,7 +138,7 @@ public class Vote2SleepPlaceholders extends PlaceholderExpansion {
                     return plugin.getVoteManager().isPlayerAfk(player) ? "Yes" : "No";
 
                 case "total_players":
-                    return String.valueOf(world.getPlayers().size());
+                    return String.valueOf(plugin.getVoteManager().getRealPlayers(world).size());
 
                 case "time_formatted":
                     return formatTime(world.getTime());
@@ -209,36 +209,25 @@ public class Vote2SleepPlaceholders extends PlaceholderExpansion {
         return time >= 12542 && time <= 23459;
     }
 
-    private String formatTime(long ticks) {
-        // Convert Minecraft ticks to hours and minutes
-        long totalMinutes = (ticks + 6000) / 1000 * 60 / 60; // Offset by 6000 to start at 6:00 AM
-        totalMinutes = totalMinutes % (24 * 60); // Keep within 24 hours
-
-        long hours = totalMinutes / 60;
-        long minutes = totalMinutes % 60;
-
-        return String.format("%02d:%02d", hours, minutes);
+    public static String formatTime(long ticks) {
+        return formatTime24Hour(ticks);
     }
 
-    private String formatTime12Hour(long ticks) {
-        long totalMinutes = (ticks + 6000) / 1000 * 60 / 60;
-        totalMinutes = totalMinutes % (24 * 60);
-
-        long hours = totalMinutes / 60;
-        long minutes = totalMinutes % 60;
+    public static String formatTime12Hour(long ticks) {
+        long adjustedTicks = Math.floorMod(ticks + 6000L, 24000L);
+        long hours = adjustedTicks / 1000L;
+        long minutes = (adjustedTicks % 1000L) * 60L / 1000L;
 
         String amPm = hours < 12 ? "AM" : "PM";
-        hours = hours == 0 ? 12 : (hours > 12 ? hours - 12 : hours);
+        long displayHour = hours == 0 ? 12 : (hours > 12 ? hours - 12 : hours);
 
-        return String.format("%d:%02d %s", hours, minutes, amPm);
+        return String.format("%d:%02d %s", displayHour, minutes, amPm);
     }
 
-    private String formatTime24Hour(long ticks) {
-        long totalMinutes = (ticks + 6000) / 1000 * 60 / 60;
-        totalMinutes = totalMinutes % (24 * 60);
-
-        long hours = totalMinutes / 60;
-        long minutes = totalMinutes % 60;
+    public static String formatTime24Hour(long ticks) {
+        long adjustedTicks = Math.floorMod(ticks + 6000L, 24000L);
+        long hours = adjustedTicks / 1000L;
+        long minutes = (adjustedTicks % 1000L) * 60L / 1000L;
 
         return String.format("%02d:%02d", hours, minutes);
     }

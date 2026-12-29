@@ -1,9 +1,9 @@
 # Vote2Sleep Messages - Português Brasileiro
-# Use & para códigos de cor
+# Use & para códigos de cor, &#RRGGBB para hex, ou tags MiniMessage (no Paper/Purpur/Folia)
 # Placeholders disponíveis: {player}, {world}, {current}, {required}, {remaining}, {seconds}, {admin}
 
 # Versão das mensagens - Gerenciada automaticamente, NÃO MODIFICAR
-message-version: "3"
+message-version: "4"
 
 # ===================================
 # MENSAGENS GERAIS
@@ -16,6 +16,7 @@ player-exempt: "&cVocê está isento da votação de sono!"
 player-afk: "&cVocê está marcado como AFK e foi excluído da votação de sono!"
 cannot-sleep-now: "&cVocê só pode votar para dormir durante a noite ou tempestades!"
 already-voted: "&cVocê já votou para dormir!"
+vote-cooldown: "&cVocê poderá votar novamente em &e{seconds} &csegundos!"
 no-permission: "&cVocê não tem permissão para usar este comando!"
 bed-interaction-disabled: "&cInteração com cama desabilitada! Use /sleep para votar."
 
